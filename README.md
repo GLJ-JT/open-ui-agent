@@ -46,6 +46,16 @@ Or serve this folder from any static host. `agent-manifest.json` and
 The browser runtime (`index.html`) runs the same checker in-page; nothing is
 sent anywhere.
 
+Static hosting limit: URL render-and-measure needs headless Chrome, so it
+needs the Node host. On a static host (e.g. GitHub Pages) the page says so
+up front and "Review URL" only tries a browser fetch — same-origin or
+CORS-permitting pages, measuring the fetched HTML only (not rendered
+layout, external CSS/JS, or states). Most sites block that fetch; paste
+HTML or use an example instead. For full URL rendering for other people,
+deploy `server.mjs` on a small hosted backend (any Node host with Chrome;
+add SSRF guards/sandboxing before exposing URL mode unauthenticated) and
+point the page at it, or keep URL mode local via `node server.mjs`.
+
 ## Agent interface
 
 Manifest actions, as a JS API (`referee.mjs`) and over HTTP (`server.mjs`):
