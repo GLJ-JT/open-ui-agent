@@ -1,0 +1,241 @@
+{
+  "standard": "joe-tao-v1",
+  "name": "Joe Tao taste",
+  "version": "1.0.0",
+  "status": "frozen",
+  "author": "Joe Tao",
+  "summary": "Visual grouping and hierarchy carry the message; simple contextual copy aids the decision. Flat, one primary answer at a time, labels at the data, no tiny eyebrows or dot-metadata, no meaningless chrome.",
+  "principle": "Avoid explanatory tiny text with dot separators, meaningless eyebrows, divider lines, shadows and outlines when a visual technique can do the job. Prioritise visual grouping, hierarchy, uniform gaps and clean flat layout; guide the gaze linearly, one answer at a time, comprehensive in one screen; direct data-viz labelling; high affordance; normal contemporary app scale.",
+  "derived_from": {
+    "rulebook": "referee-ui",
+    "rulebook_version": "1.0.0"
+  },
+  "verdict_logic": "FAIL if any blocker or >=3 major; PASS_WITH_WARNINGS if minor only; ESCALATE if GND-10 triggers",
+  "escalation": "Confidence below 0.6, competing primary CTAs, or brief-vs-visual conflict returns escalate_to_human with options and evidence. The standard refuses to guess.",
+  "repair": "Bounded patches only: rule ID + element + measured value + repair hint. Max 2 loops, then a human decides.",
+  "rules": [
+    {
+      "id": "TOK-01",
+      "layer": "tokens",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "Spacing scale",
+      "pass_criteria": "All gaps/padding/margins from scale 4/8/12/16/24/32/48; no near-miss values",
+      "repair_hint": "Snap to nearest scale step; unify card gap/padding",
+      "reference": "W3C Design Tokens 2025.10"
+    },
+    {
+      "id": "TOK-02",
+      "layer": "tokens",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "Type hierarchy",
+      "pass_criteria": "<=5 type sizes per view, clear ratio steps; one dominant size for primary message",
+      "repair_hint": "Demote secondary text, enlarge primary; remove same-volume labels",
+      "reference": "Design Tokens typography"
+    },
+    {
+      "id": "TOK-03",
+      "layer": "tokens",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "Colour tokens only",
+      "pass_criteria": "Every colour resolves to a named token in contract; no stray hex",
+      "repair_hint": "Replace hex with token or add token with receipt",
+      "reference": "W3C Design Tokens 2025.10"
+    },
+    {
+      "id": "TOK-04",
+      "layer": "tokens",
+      "severity": "minor",
+      "check_type": "deterministic",
+      "description": "Radius system",
+      "pass_criteria": "Radii from token set; concentric inner=outer-inset where nested",
+      "repair_hint": "Set inner radius = outer - inset",
+      "reference": "Design Tokens"
+    },
+    {
+      "id": "TOK-05",
+      "layer": "tokens",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "Token format",
+      "pass_criteria": "Tokens valid W3C Design Tokens 2025.10 ($value/$type), schema-valid",
+      "repair_hint": "Fix token shape; run schema validation",
+      "reference": "W3C Design Tokens 2025.10"
+    },
+    {
+      "id": "TOK-06",
+      "layer": "tokens",
+      "severity": "minor",
+      "check_type": "llm",
+      "description": "Grouping by proximity",
+      "pass_criteria": "Within-group gap < between-group gap; grouping readable without lines",
+      "repair_hint": "Tighten within, widen between; remove dividers",
+      "reference": "Joe design principle"
+    },
+    {
+      "id": "GND-01",
+      "layer": "grounding",
+      "severity": "blocker",
+      "check_type": "deterministic",
+      "description": "Evidence receipt",
+      "pass_criteria": "Every hex/font/component claim cites approved reference ID or token contract entry",
+      "repair_hint": "Attach receipt or remove claim",
+      "reference": "Grounding"
+    },
+    {
+      "id": "GND-02",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "No drift",
+      "pass_criteria": "Submitted values match approved contract within tolerance (colour delta, size steps)",
+      "repair_hint": "Revert to contract value or escalate change",
+      "reference": "Grounding"
+    },
+    {
+      "id": "GND-03",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "Image quality/dedupe",
+      "pass_criteria": "Images >=2x display size, correct aspect, no duplicate/near-duplicate assets",
+      "repair_hint": "Replace with higher-res, dedupe by hash",
+      "reference": "Grounding"
+    },
+    {
+      "id": "GND-04",
+      "layer": "grounding",
+      "severity": "blocker",
+      "check_type": "llm",
+      "description": "One primary CTA",
+      "pass_criteria": "Exactly one dominant primary action per view; others visibly secondary",
+      "repair_hint": "Demote competing buttons to quiet/filled secondary",
+      "reference": "Task clarity"
+    },
+    {
+      "id": "GND-05",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "llm",
+      "description": "No tiny eyebrow/dot-metadata",
+      "pass_criteria": "No explanatory tiny text, tracked caps eyebrows, or dot-separated metadata where grouping/size can carry it",
+      "repair_hint": "Delete label; use size/weight/grouping, simple contextual copy",
+      "reference": "Joe design principle"
+    },
+    {
+      "id": "GND-06",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "llm",
+      "description": "Flat, no meaningless chrome",
+      "pass_criteria": "No shadow/outline/divider unless it encodes state or elevation that matters",
+      "repair_hint": "Remove chrome; separate by surface lightness + gap",
+      "reference": "Joe design principle"
+    },
+    {
+      "id": "GND-07",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "llm",
+      "description": "Linear gaze",
+      "pass_criteria": "One primary answer first, supporting second, detail on demand; <=3 competing entry points",
+      "repair_hint": "Demote/collapse secondary panels, enlarge primary",
+      "reference": "IA"
+    },
+    {
+      "id": "GND-08",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "llm",
+      "description": "Data-viz direct labelling",
+      "pass_criteria": "Values labelled at data, baseline present, threshold labelled clear of data, no legend-only decoding",
+      "repair_hint": "Label above bars, add baseline/headroom",
+      "reference": "Data viz"
+    },
+    {
+      "id": "GND-09",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "States present",
+      "pass_criteria": "Empty, loading, error, selected, disabled states defined for interactive components",
+      "repair_hint": "Add missing state designs",
+      "reference": "Completeness"
+    },
+    {
+      "id": "GND-10",
+      "layer": "grounding",
+      "severity": "blocker",
+      "check_type": "human",
+      "description": "Escalate on conflict",
+      "pass_criteria": "Brief vs visual conflict, competing CTAs, or confidence <0.6 triggers escalate_to_human, never guess",
+      "repair_hint": "Stop, present options with evidence, await human",
+      "reference": "Escalation"
+    },
+    {
+      "id": "GND-11",
+      "layer": "grounding",
+      "severity": "minor",
+      "check_type": "llm",
+      "description": "Plain copy",
+      "pass_criteria": "Simple contextual copy aids decision; no filler/jargon/AI slop phrasing",
+      "repair_hint": "Rewrite plain, specific, first-person where brand allows",
+      "reference": "Copy"
+    },
+    {
+      "id": "GND-12",
+      "layer": "grounding",
+      "severity": "major",
+      "check_type": "deterministic",
+      "description": "Bounded repair",
+      "pass_criteria": "Repair hints are small targeted patches referencing rule ID + element; re-submit loop <=2",
+      "repair_hint": "Split large redesign into patch list",
+      "reference": "Repair"
+    }
+  ],
+  "floor_rules": [
+    {
+      "id": "A11Y-01",
+      "description": "Normal text contrast",
+      "reference": "WCAG 2.2 1.4.3"
+    },
+    {
+      "id": "A11Y-02",
+      "description": "Non-text contrast",
+      "reference": "WCAG 2.2 1.4.11"
+    },
+    {
+      "id": "A11Y-03",
+      "description": "Target size",
+      "reference": "WCAG 2.2 2.5.8"
+    },
+    {
+      "id": "A11Y-04",
+      "description": "Focus visible",
+      "reference": "WCAG 2.2 2.4.7"
+    },
+    {
+      "id": "A11Y-05",
+      "description": "No colour-only meaning",
+      "reference": "WCAG 2.2 1.4.1"
+    },
+    {
+      "id": "A11Y-06",
+      "description": "Reflow/no clipping",
+      "reference": "WCAG 2.2 1.4.10"
+    },
+    {
+      "id": "A11Y-07",
+      "description": "Visible labels",
+      "reference": "WCAG 2.2 3.3.2"
+    },
+    {
+      "id": "A11Y-08",
+      "description": "Motion safety",
+      "reference": "WCAG 2.2 2.3.3"
+    }
+  ],
+  "citation": "Verdicts cite standard \"joe-tao-v1\" and standard_version \"1.0.0\" inside the signed trace."
+}

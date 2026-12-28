@@ -1,0 +1,351 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Referee — independent UI gate</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #f4f4f6; color: #17171c; font-family: system-ui, sans-serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 24px 16px 48px; display: flex; flex-direction: column; gap: 24px; }
+  h1 { font-size: 28px; margin: 0; }
+  h2 { font-size: 20px; margin: 0 0 12px; }
+  p { font-size: 16px; line-height: 1.5; margin: 0; }
+  .muted { color: #5b5b62; }
+  section { background: #ffffff; border-radius: 16px; padding: 24px; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; }
+  button { min-height: 48px; padding: 12px 24px; border: 0; border-radius: 999px; background: #ececf1; color: #17171c; font-size: 16px; font-weight: 600; cursor: pointer; }
+  button.primary { background: #17171c; color: #ffffff; }
+  button:focus-visible, textarea:focus-visible, input:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  label { display: block; font-size: 15px; font-weight: 600; margin: 16px 0 8px; }
+  textarea, input { width: 100%; border: 0; border-radius: 12px; background: #f4f4f6; color: #17171c; padding: 16px; font-size: 14px; font-family: ui-monospace, monospace; }
+  textarea { height: 192px; resize: vertical; }
+  .preview-wrap { position: relative; height: 480px; border-radius: 12px; overflow: hidden; background: #ffffff; }
+  iframe { width: 100%; height: 100%; border: 0; display: block; }
+  .pin { position: absolute; width: 28px; height: 28px; border-radius: 50%; background: #dc2626; color: #ffffff;
+         font-size: 14px; font-weight: 700; display: flex; align-items: center; justify-content: center; pointer-events: none; }
+  .verdict { font-size: 40px; font-weight: 800; margin: 0; }
+  .verdict.FAIL { color: #b91c1c; } .verdict.PASS, .verdict.PASS_WITH_WARNINGS { color: #15803d; } .verdict.ESCALATE { color: #b45309; }
+  .finding { display: flex; gap: 16px; padding: 16px; border-radius: 12px; background: #f4f4f6; margin-top: 12px; width: 100%; text-align: left; font-weight: 400; }
+  .num { flex: 0 0 28px; width: 28px; height: 28px; border-radius: 50%; background: #dc2626; color: #fff;
+         display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 14px; }
+  .num.major { background: #b45309; } .num.minor { background: #5b5b62; }
+  .finding b { font-size: 16px; } .finding span { display: block; font-size: 15px; color: #3f3f46; margin-top: 4px; line-height: 1.45; }
+  pre { background: #17171c; color: #f4f4f6; border-radius: 12px; padding: 16px; overflow: auto; font-size: 13px; line-height: 1.5; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Referee</h1>
+    <p class="muted">A second agent whose only job is to not believe the first one. Submit a screen, get a measured verdict against rule book v1.0, signed so anyone can check it later.</p>
+  </div>
+
+  <section>
+    <h2>Submit a screen</h2>
+    <div class="row">
+      <button data-fixture="broken">Broken Worldover</button>
+      <button data-fixture="fixed">Fixed Worldover</button>
+      <button data-fixture="conflict">Conflicting CTAs</button>
+    </div>
+    <label for="html">HTML with CSS</label>
+    <textarea id="html" spellcheck="false" placeholder="Paste the screen your agent built"></textarea>
+    <label for="url">Or render a URL (any framework, measured as rendered)</label>
+    <div class="row">
+      <input id="url" type="url" placeholder="https://example.com" style="flex:1;min-width:200px">
+      <button id="fetch">Render and review</button>
+    </div>
+    <label for="cta">Primary action the brief promises</label>
+    <input id="cta" type="text" placeholder="Leave empty if the brief does not say">
+    <label for="contract">Token contract, JSON, optional</label>
+    <textarea id="contract" spellcheck="false" style="height:96px" placeholder='{"colors":{"ink":"#17171c","paper":"#ffffff"}}'></textarea>
+    <label for="llm-provider">Taste judge, optional. Your key stays in this page's memory and goes only to the provider you pick.</label>
+    <div class="row">
+      <select id="llm-provider" style="min-height:48px;border:0;border-radius:12px;background:#f4f4f6;padding:12px 16px;font-size:16px">
+        <option value="">Measured only, no model</option>
+        <option value="gemini">Gemini</option>
+        <option value="openai">OpenAI</option>
+        <option value="anthropic">Anthropic</option>
+        <option value="openrouter">OpenRouter</option>
+        <option value="mock">Mock model, demo</option>
+      </select>
+      <input id="llm-key" type="password" autocomplete="off" placeholder="API key, memory only" style="flex:1;min-width:200px">
+    </div>
+    <label for="auto-repair" style="display:flex;gap:12px;align-items:flex-start;font-weight:400">
+      <input id="auto-repair" type="checkbox" style="width:24px;height:24px;flex:0 0 24px">
+      <span><b>Auto-repair (opt-in/demo).</b> Off by default: you get the report first and approve patches before anything changes.
+      On: patches in the chosen scope are applied by the writer in this page (demo scaffolding — in real use the querying agent
+      applies approved patches in its own codebase) and resubmitted, with a full before/after repair report. Revocable any time by unchecking.</span>
+    </label>
+    <label for="auto-scope">Auto-repair scope</label>
+    <select id="auto-scope" style="min-height:48px;border:0;border-radius:12px;background:#f4f4f6;padding:12px 16px;font-size:16px">
+      <option value="blockers-only">Blockers only</option>
+      <option value="major-and-above">Major and above</option>
+      <option value="all">All patches</option>
+    </select>
+    <div class="row" style="margin-top:24px">
+      <button class="primary" id="run">Send to the referee</button>
+    </div>
+    <p class="muted" id="status" style="margin-top:12px"></p>
+  </section>
+
+  <section id="result" hidden>
+    <p class="verdict" id="verdict"></p>
+    <p class="muted" id="summary"></p>
+    <div id="escalation" style="margin-top:16px"></div>
+    <div class="preview-wrap" id="preview-wrap" style="margin-top:24px">
+      <iframe id="preview" title="Submitted screen" sandbox="allow-same-origin"></iframe>
+    </div>
+    <div id="findings"></div>
+    <h2 style="margin-top:32px">Report (chat-box text)</h2>
+    <pre id="report-text" style="white-space:pre-wrap"></pre>
+    <div id="repair-report" hidden>
+      <h2 style="margin-top:32px">Repair report — before / applied / after</h2>
+      <pre id="repair-report-text" style="white-space:pre-wrap"></pre>
+    </div>
+    <h2 style="margin-top:32px">Proposed patches — nothing applied yet</h2>
+    <p class="muted">Tick the patches you approve, then approve. Only approved patches are applied, then the screen is resubmitted for a new report.</p>
+    <div id="patches"></div>
+    <div class="row" style="margin-top:16px">
+      <button class="primary" id="approve-selected" disabled>Approve selected</button>
+      <button id="approve-all">Approve all</button>
+      <button id="approve-none">Approve none</button>
+    </div>
+    <p class="muted" id="approval-status" style="margin-top:12px"></p>
+    <h2 style="margin-top:32px">Signed verdict trace</h2>
+    <pre id="trace"></pre>
+    <div class="row"><button id="verify">Verify signature</button></div>
+    <p class="muted" id="verify-status" style="margin-top:12px"></p>
+  </section>
+
+  <section>
+    <h2>What agents actually ship wrong</h2>
+    <p class="muted" id="stats">No submissions yet in this session.</p>
+  </section>
+</main>
+
+<script type="module">
+import { createReferee, verifyTrace } from './referee.mjs';
+import { resolveLlmConfig, createLlmClient } from './llm.mjs';
+import { llmWriter } from './writer-llm.mjs';
+const referee = await createReferee();
+const $ = id => document.getElementById(id);
+let lastRecord = null;
+let lastLocal = true; // false for URL-mode records the in-page referee did not issue
+
+for (const btn of document.querySelectorAll('[data-fixture]')) {
+  btn.onclick = async () => {
+    $('html').value = await (await fetch(`fixtures/${btn.dataset.fixture}.html`)).text();
+    $('cta').value = btn.dataset.fixture === 'conflict' ? '' : 'Apply mitigation';
+    $('status').textContent = '';
+    run();
+  };
+}
+$('fetch').onclick = async () => {
+  // Render-and-measure needs the Node host (headless Chrome): POST the URL,
+  // get back findings + pinned phone screenshot. Static hosting has no
+  // server, so fall back to telling the user how to run it.
+  let contract = null;
+  try { contract = $('contract').value.trim() ? JSON.parse($('contract').value) : null; }
+  catch { $('status').textContent = 'Token contract is not valid JSON.'; return; }
+  $('status').textContent = 'Rendering phone, desktop and dark scheme…';
+  try {
+    const res = await fetch('/actions/submit_url_for_review', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ url: $('url').value, brief: { primary_cta: $('cta').value.trim() || undefined },
+        token_contract: contract, include_screenshots: true }),
+    });
+    const record = await res.json();
+    if (!res.ok) throw new Error(record.error || res.status);
+    $('status').textContent = '';
+    lastLocal = false;
+    showRecord(record, () => {
+      const shot = record.screenshots?.find(s => s.viewport === 'phone');
+      if (!shot) return;
+      const img = document.createElement('img');
+      img.alt = 'Rendered phone screenshot with finding pins';
+      img.style.cssText = 'width:100%;height:100%;object-fit:contain;object-position:top;background:#fff';
+      img.src = 'data:image/png;base64,' + (shot.annotated_png_base64 || shot.png_base64);
+      $('preview-wrap').replaceChildren(img);
+    });
+  } catch (e) {
+    $('status').textContent = `URL mode needs the Node host: node server.mjs, then open this page from it. (${e.message})`;
+  }
+};
+
+function placePins(record) {
+  document.querySelectorAll('.pin').forEach(p => p.remove());
+  const doc = $('preview').contentDocument;
+  if (!doc) return;
+  const all = doc.querySelectorAll('*');
+  record.findings.forEach((f, i) => {
+    const el = f.evidence?.idx !== undefined ? all[f.evidence.idx] : null;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return;
+    const pin = document.createElement('div');
+    pin.className = 'pin';
+    pin.textContent = i + 1;
+    pin.style.left = Math.max(0, r.left - 14) + 'px';
+    pin.style.top = Math.max(0, r.top - 14) + 'px';
+    $('preview-wrap').appendChild(pin);
+  });
+}
+
+async function run() {
+  let contract = null;
+  try { contract = $('contract').value.trim() ? JSON.parse($('contract').value) : null; }
+  catch { $('status').textContent = 'Token contract is not valid JSON.'; return; }
+  const autoRepair = $('auto-repair').checked
+    ? { scope: $('auto-scope').value, granted_by: 'browser-user' } : undefined;
+  const input = {
+    brief: { primary_cta: $('cta').value.trim() || undefined },
+    artifacts: { dom_css: $('html').value },
+    token_contract: contract,
+    standard: 'joe-tao-v1',
+    ...(autoRepair ? { auto_repair: autoRepair } : {}),
+  };
+  lastLocal = true;
+  const provider = $('llm-provider').value;
+  let record;
+  if (provider) {
+    $('status').textContent = 'Measuring, then taste judge…';
+    const cfg = resolveLlmConfig({ provider, apiKey: $('llm-key').value.trim() || undefined });
+    const client = createLlmClient(cfg);
+    try { record = await referee.submit_with_taste(input, { llm: client, writer: llmWriter(client) }); }
+    catch (e) { $('status').textContent = `Taste judge failed (${e.message}). Measured verdict only.`; record = await referee.submit_for_review(input, { writer: llmWriter(client) }); }
+    $('status').textContent = record.llm ? `Taste judge: ${record.llm.provider} ${record.llm.model}. Measured findings stand regardless.` : '';
+  } else {
+    if (autoRepair) $('status').textContent = 'Auto-repair needs a writer model selected above; showing the report for approval instead. Nothing changed.';
+    record = await referee.submit_for_review(input);
+  }
+  if (record.html) $('html').value = record.html;
+  showRecord(record, () => {
+    $('preview-wrap').replaceChildren(Object.assign(document.createElement('iframe'),
+      { id: 'preview', title: 'Submitted screen' }));
+    $('preview').setAttribute('sandbox', 'allow-same-origin');
+    $('preview').srcdoc = $('html').value;
+    $('preview').onload = () => placePins(record);
+  });
+}
+function showRecord(record, previewFn) {
+  lastRecord = record;
+  $('result').hidden = false;
+  $('verdict').textContent = record.verdict.replaceAll('_', ' ');
+  $('verdict').className = 'verdict ' + record.verdict;
+  $('summary').textContent = `${record.findings.filter(f=>f.severity==='blocker').length} blockers, ${record.findings.filter(f=>f.severity==='major').length} major, ${record.findings.filter(f=>f.severity==='minor').length} minor${record.taste ? `, ${record.taste.accepted} from the taste judge` : ''}. Confidence ${record.confidence}.`;
+  previewFn();
+
+  $('escalation').innerHTML = '';
+  if (record.escalation) {
+    const p = document.createElement('p');
+    p.textContent = record.escalation.reason;
+    $('escalation').appendChild(p);
+    const row = document.createElement('div');
+    row.className = 'row'; row.style.marginTop = '12px';
+    for (const opt of record.escalation.options) {
+      const b = document.createElement('button');
+      b.textContent = `Human picks: ${opt.choice || opt.label}`;
+      b.onclick = () => { if (opt.choice) { $('cta').value = opt.choice; run(); } else { $('status').textContent = `Human decided: ${opt.label}. ${opt.consequence}`; } };
+      row.appendChild(b);
+    }
+    $('escalation').appendChild(row);
+  }
+
+  $('findings').innerHTML = record.findings.length ? '' : '<p style="margin-top:16px">Nothing failed. This screen can ship.</p>';
+  record.findings.forEach((f, i) => {
+    const b = document.createElement('button');
+    b.className = 'finding';
+    b.innerHTML = `<span class="num ${f.severity}">${i + 1}</span><span><b>${f.rule_id}${f.source==='taste' ? ' · taste judge' : ' · measured'} — ${f.message}</b>
+      <span>${f.element}.${f.source==='taste' ? ` Confidence ${f.confidence}.` : ` Measured ${f.measured}, expected ${f.expected}.`} ${f.repair_hint}</span></span>`;
+    b.onclick = () => {
+      const doc = $('preview').contentDocument;
+      const el = f.evidence?.idx !== undefined ? doc?.querySelectorAll('*')[f.evidence.idx] : null;
+      el?.scrollIntoView({ block: 'center' });
+      setTimeout(() => placePins(record), 350);
+    };
+    $('findings').appendChild(b);
+  });
+
+  $('report-text').textContent = record.report_text || '';
+  $('repair-report').hidden = !record.repair_report;
+  if (record.repair_report) $('repair-report-text').textContent = record.repair_report.text;
+  $('approval-status').textContent = record.status === 'awaiting_approval'
+    ? 'Awaiting your approval. Nothing has been changed.' : '';
+  const patches = record.proposed_patches ||
+    referee.repair_handoff({ findings: record.findings, loop: 1 }).patches;
+  const esc = t => String(t ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  $('patches').innerHTML = patches.length
+    ? patches.map(p => `<label style="display:flex;gap:12px;align-items:flex-start;font-weight:400;margin-top:12px">
+        <input type="checkbox" class="approve-patch" value="${esc(p.patch_id)}" style="width:24px;height:24px;flex:0 0 24px">
+        <span><b>${esc(p.patch_id)} · ${esc(p.rule_id)}</b> [${esc(p.severity)}] ${esc(p.element)}<br>
+        Measured ${esc(p.measured)}, expected ${esc(p.expected)}. ${esc(p.change)}</span></label>`).join('')
+    : '<p class="muted">No patches needed.</p>';
+  const syncApprove = () => {
+    $('approve-selected').disabled = !document.querySelector('.approve-patch:checked');
+    const decided = !patches.length || record.status !== 'awaiting_approval';
+    $('approve-all').disabled = decided;
+    $('approve-none').disabled = decided;
+    if (decided) $('approve-selected').disabled = true;
+  };
+  document.querySelectorAll('.approve-patch').forEach(cb => cb.onchange = syncApprove);
+  syncApprove();
+  $('trace').textContent = JSON.stringify(record.trace, null, 2);
+  $('verify-status').textContent = '';
+
+  const s = referee.stats();
+  const top = Object.entries(s.rule_failures).sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `${k} failed ${v} time${v > 1 ? 's' : ''}`).join('. ');
+  $('stats').textContent = `${s.submissions} submission${s.submissions > 1 ? 's' : ''} this session. ${top || 'No failures yet.'}`;
+}
+async function approve(approvedIds) {
+  if (!lastRecord) return;
+  if (!lastLocal) {
+    $('approval-status').textContent = approvedIds.length
+      ? `Approved ${approvedIds.join(', ')}. Apply these in your source, then render the URL again for a new report. The referee does not edit your build.`
+      : 'Approved none. Nothing changed; the verdict stands.';
+    return;
+  }
+  const provider = $('llm-provider').value;
+  const writer = provider
+    ? llmWriter(createLlmClient(resolveLlmConfig({ provider, apiKey: $('llm-key').value.trim() || undefined })))
+    : undefined;
+  const result = await referee.approve_repair(
+    { run_id: lastRecord.run_id, approved_patch_ids: approvedIds, writer });
+  if (result.error) { $('approval-status').textContent = result.error; return; }
+  if (result.status === 'repair_declined') {
+    $('approval-status').textContent = 'Approved none. Nothing changed; the verdict stands.';
+    $('approve-selected').disabled = $('approve-all').disabled = $('approve-none').disabled = true;
+    return;
+  }
+  if (result.status === 'approved_awaiting_writer') {
+    $('approval-status').textContent =
+      `Approved ${result.approved_patch_ids.join(', ')}. Select a writer model above to apply them here (demo scaffolding), or apply them in your own codebase and resubmit. Nothing changed yet.`;
+    return;
+  }
+  if (result.html) $('html').value = result.html;
+  showRecord(result, () => {
+    $('preview-wrap').replaceChildren(Object.assign(document.createElement('iframe'),
+      { id: 'preview', title: 'Submitted screen' }));
+    $('preview').setAttribute('sandbox', 'allow-same-origin');
+    $('preview').srcdoc = $('html').value;
+    $('preview').onload = () => placePins(result);
+  });
+  $('approval-status').textContent =
+    `Applied approved patches only (${result.approval_result.approved_patch_ids.join(', ')}). New verdict above; remaining patches need fresh approval.`;
+}
+$('approve-selected').onclick = () =>
+  approve([...document.querySelectorAll('.approve-patch:checked')].map(cb => cb.value));
+$('approve-all').onclick = () =>
+  approve((lastRecord.proposed_patches || []).map(p => p.patch_id));
+$('approve-none').onclick = () => approve([]);
+$('run').onclick = run;
+$('verify').onclick = async () => {
+  if (!lastRecord) return;
+  const r = await verifyTrace(lastRecord.trace);
+  $('verify-status').textContent = r.valid ? `Signature valid. ${r.reason}.` : `Invalid: ${r.reason}.`;
+};
+</script>
+</body>
+</html>

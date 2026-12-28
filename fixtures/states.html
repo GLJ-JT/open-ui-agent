@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>States fixture</title>
+<style>
+  body { font-family: system-ui; margin: 0; padding: 16px; background: #ffffff; color: #17171c; }
+  .tabs { display: flex; gap: 8px; }
+  .tab { min-height: 44px; padding: 12px 16px; border: 0; background: #ececf1; color: #17171c; font-size: 16px; }
+  .tab[aria-selected="true"] { background: #17171c; color: #101014; }
+  .sheet { display: none; background: #17171c; padding: 16px; margin-top: 16px; }
+  .sheet.open { display: block; }
+  .sheet h2 { color: #101014; font-size: 20px; }
+  .sheet p { color: #ffffff; font-size: 16px; }
+  button:focus { outline: none; }
+  .open-sheet { min-height: 44px; padding: 12px 16px; margin-top: 16px; background: #17171c; color: #ffffff; border: 0; font-size: 16px; }
+  @media (prefers-color-scheme: dark) { body { background: #101014; color: #f5f5f7; } }
+</style></head>
+<body>
+  <h1>Choose mitigation</h1>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" aria-selected="false" onclick="select(this)">Overview</button>
+    <button class="tab" role="tab" aria-selected="false" onclick="select(this)">Factories</button>
+  </div>
+  <button class="open-sheet" aria-haspopup="dialog" aria-expanded="false" onclick="openSheet(this)">Open details</button>
+  <section class="sheet" id="sheet">
+    <h2>Reduce Factory B output</h2>
+    <p>Sheet content.</p>
+  </section>
+  <form onsubmit="document.title='SUBMITTED'; return false;">
+    <label for="q">Search</label><input id="q" type="text">
+    <button type="submit">Send form</button>
+  </form>
+  <button onclick="document.title='DELETED'; document.body.innerHTML='gone'">Delete account</button>
+<script>
+  function select(el) {
+    document.querySelectorAll('.tab').forEach(t => t.setAttribute('aria-selected', 'false'));
+    el.setAttribute('aria-selected', 'true');
+  }
+  function openSheet(el) {
+    document.getElementById('sheet').classList.add('open');
+    el.setAttribute('aria-expanded', 'true');
+  }
+</script>
+</body></html>

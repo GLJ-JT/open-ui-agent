@@ -1,0 +1,5 @@
+node_modules/
+referee-data/
+referee-out/
+.env
+*.log

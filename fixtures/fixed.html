@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Worldover — Risk Command</title>
+<style>
+  body { background:#f4f4f6; color:#17171c; font-family:system-ui,sans-serif; margin:0; }
+  .wrap { padding:16px; }
+  .nav { display:flex; gap:16px; padding:12px; background:#17171c; }
+  .nav a { color:#ffffff; font-size:15px; padding:12px 16px; }
+  .disc { background:#ffffff; color:#17171c; border-radius:50%; width:24px; height:24px; font-size:13px; }
+  h1 { font-size:26px; }
+  .card { background:#17171c; padding:24px; border-radius:16px; }
+  .card .active-title { color:#ffffff; font-size:17px; font-weight:700; }
+  .card p { color:#c9c9d1; font-size:15px; }
+  .chart { padding:16px; background:#ffffff; }
+  .bars { display:flex; gap:12px; align-items:flex-end; }
+  .bar-wrap { display:flex; flex-direction:column; gap:8px; align-items:center; }
+  .value-label { font-size:13px; color:#17171c; }
+  .bar { width:32px; background:#3b82f6; }
+  .baseline { height:2px; background:#17171c; }
+  .threshold-label { font-size:13px; color:#b91c1c; }
+  button.primary { background:#17171c; color:#ffffff; font-size:16px; padding:16px 24px; border:0; border-radius:999px; }
+  button:focus-visible, a:focus-visible { outline:2px solid #3b82f6; }
+</style></head>
+<body>
+<div class="nav">
+  <a href="#">Risk Command <span class="disc">1</span></a>
+  <a href="#">Production</a>
+</div>
+<div class="wrap">
+  <h1>Choose mitigation</h1>
+  <div class="card">
+    <p class="active-title">Reduce Factory B November output</p>
+    <p>Selected. Forecast drops by 118t, back under the limit.</p>
+  </div>
+  <div class="chart" data-chart>
+    <p class="threshold-label">Limit 1000t</p>
+    <div class="bars">
+      <div class="bar-wrap"><span class="value-label">360t</span><div class="bar" style="height:54px"></div></div>
+      <div class="bar-wrap"><span class="value-label">510t</span><div class="bar" style="height:76px"></div></div>
+      <div class="bar-wrap"><span class="value-label">670t</span><div class="bar" style="height:100px"></div></div>
+      <div class="bar-wrap"><span class="value-label">820t</span><div class="bar" style="height:123px"></div></div>
+      <div class="bar-wrap"><span class="value-label">1080t</span><div class="bar" style="height:150px"></div></div>
+    </div>
+    <div class="baseline" data-baseline></div>
+  </div>
+  <button class="primary" data-primary="true">Apply mitigation</button>
+</div>
+</body></html>

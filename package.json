@@ -1,0 +1,16 @@
+{
+  "name": "referee",
+  "version": "1.0.0",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "test": "node test.mjs",
+    "demo": "node writer-agent.mjs",
+    "serve": "node server.mjs",
+    "url": "node referee-url.mjs",
+    "test:approval": "node test-approval.mjs",
+    "test:llm": "node test-llm.mjs",
+    "test:extensions": "node test-extensions.mjs",
+    "test:all": "node test.mjs && node test-approval.mjs && node test-llm.mjs && node test-extensions.mjs"
+  }
+}

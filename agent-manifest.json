@@ -1,0 +1,576 @@
+{
+  "brand": {
+    "name": "Referee",
+    "tagline": "The referee, not the library \u2014 independent UI gatekeeper"
+  },
+  "spec": {
+    "profile": "worldwide-agentic-web-mvp",
+    "version": "0.3"
+  },
+  "networks": [
+    {
+      "name": "referee",
+      "front_man": "referee",
+      "hocon": "referee.network.json",
+      "description": "Submit screenshot+DOM/CSS/spec+brief+token contract; get PASS/FAIL/ESCALATE with a structured report (findings, measured values, proposed patches, chat-box report_text) and STOP \u2014 human-approval-first by default, nothing changed. Repair only via approve_repair with explicit patch IDs (all/some/none), or under opt-in scoped revocable auto_repair permission (demo mode), which returns a full before/applied/after repair_report with signed traces both sides.",
+      "rulebook": "rulebook-v1.0.json",
+      "rulebook_version": "1.0.0",
+      "standard": "joe-tao-v1",
+      "standard_version": "1.0.0",
+      "standard_document": "JOE-TAO-V1.md"
+    }
+  ],
+  "llm_router": {
+    "mode": "byok_or_none",
+    "byok_optional": true,
+    "providers": [
+      "gemini",
+      "openai",
+      "anthropic",
+      "openrouter",
+      "mock"
+    ],
+    "key_handling": "Ephemeral: browser memory or per-request header or host env. Never logged, stored, in prompts or URLs. Provider hosts hardcoded in llm.mjs; no caller-supplied base URL.",
+    "role": "Model adds grounded taste findings and phrases escalations; measured code verdict is the floor and cannot be overridden. Confidence below 0.6 escalates.",
+    "ceilings": {
+      "max_calls_per_run": 6,
+      "max_output_tokens": 2048,
+      "repair_loops": 2
+    }
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "consent": "explicit_per_origin",
+    "private_context": "deny_by_default",
+    "sly_data_allow": []
+  },
+  "actions": [
+    {
+      "name": "submit_for_review",
+      "effect": "read",
+      "description": "Gate a UI submission against rule book v1.0. Returns verdict + structured report (findings, measured values, proposed patches with patch_ids, report_text) and STOPs: human-approval-first, nothing changed, unless an opt-in auto_repair grant is supplied.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "brief",
+          "artifacts"
+        ],
+        "properties": {
+          "brief": {
+            "type": "object",
+            "properties": {
+              "goal": {
+                "type": "string"
+              },
+              "primary_cta": {
+                "type": "string"
+              },
+              "audience": {
+                "type": "string"
+              }
+            }
+          },
+          "artifacts": {
+            "type": "object",
+            "properties": {
+              "screenshot_url": {
+                "type": "string"
+              },
+              "dom_css": {
+                "type": "string"
+              },
+              "spec": {
+                "type": "string"
+              }
+            }
+          },
+          "token_contract": {
+            "type": "object"
+          },
+          "references": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "auto_repair": {
+            "description": "Opt-in permission only, set only when the querier's user granted it. true, or {scope:'blockers-only'|'major-and-above'|'all', granted_by, grant_id?}. Revocable via revoke_auto_repair.",
+            "type": [
+              "boolean",
+              "object"
+            ]
+          },
+          "permissions": {
+            "type": "object",
+            "properties": {
+              "auto_repair": {
+                "type": [
+                  "boolean",
+                  "object"
+                ]
+              }
+            }
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "verdict",
+          "findings",
+          "status",
+          "report",
+          "report_text",
+          "proposed_patches",
+          "approval"
+        ],
+        "properties": {
+          "verdict": {
+            "enum": [
+              "PASS",
+              "PASS_WITH_WARNINGS",
+              "FAIL",
+              "ESCALATE"
+            ]
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "schemas/finding.schema.json"
+            }
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "schemas/receipt.schema.json"
+            }
+          },
+          "escalation": {
+            "$ref": "schemas/escalation.schema.json"
+          },
+          "status": {
+            "enum": [
+              "awaiting_approval",
+              "pass",
+              "escalated"
+            ]
+          },
+          "report": {
+            "type": "object",
+            "description": "Structured report: summary counts, findings, proposed_patches, approval_required, next_action, instructions, text"
+          },
+          "report_text": {
+            "type": "string",
+            "description": "Human-readable chat-box rendering of the report"
+          },
+          "proposed_patches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "patch_id": {
+                  "type": "string"
+                },
+                "rule_id": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string"
+                },
+                "element": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string"
+                },
+                "measured": {},
+                "expected": {},
+                "apply": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "approval": {
+            "type": "object",
+            "description": "{required, mode:'human_approval_first', action:'approve_repair', patch_ids, options:['all','some','none']}"
+          },
+          "changes_applied": {
+            "type": "boolean"
+          },
+          "repair_report": {
+            "type": "object",
+            "description": "Only when repair ran (approved or auto): before findings+measured, applied_patches, declined_patch_ids, after cleared/remaining/introduced, verdict_change, signed traces both, text, writer_note"
+          }
+        }
+      }
+    },
+    {
+      "name": "submit_url_for_review",
+      "effect": "read",
+      "description": "Render a URL in headless Chrome (phone 390, desktop 1440, phone dark scheme), measure computed styles and bounding boxes, return PASS/FAIL/ESCALATE with findings pinned to screenshot coordinates. Framework-agnostic. walk:true adds the state walker: dark, safe clicks (tabs/sheet openers, never submits/destructive/navigation), keyboard focus, phone+desktop; findings tagged evidence.states, deduped across states. Returns the same approval-first report and STOPs; patches are for the source (approve_repair hands approved patches back; referee never edits the querier's build).",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          },
+          "brief": {
+            "type": "object"
+          },
+          "token_contract": {
+            "type": "object"
+          },
+          "include_screenshots": {
+            "type": "boolean"
+          },
+          "walk": {
+            "type": "boolean"
+          },
+          "regression_key": {
+            "type": "string",
+            "description": "URL or build id; hashed, diff vs previous snapshot returned"
+          },
+          "auto_repair": {
+            "type": [
+              "boolean",
+              "object"
+            ],
+            "description": "Opt-in only; cannot edit a rendered URL, so URL mode always stops at the report."
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "required": [
+          "verdict",
+          "findings"
+        ],
+        "properties": {
+          "verdict": {
+            "enum": [
+              "PASS",
+              "PASS_WITH_WARNINGS",
+              "FAIL",
+              "ESCALATE"
+            ]
+          },
+          "findings": {
+            "type": "array"
+          },
+          "screenshots": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_findings",
+      "effect": "read",
+      "description": "Retrieve findings for a run_id",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "run_id"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "findings": {
+            "type": "array"
+          }
+        }
+      }
+    },
+    {
+      "name": "escalate_to_human",
+      "effect": "read",
+      "description": "Stop and ask human on conflict/low confidence",
+      "input_schema": {
+        "$ref": "schemas/escalation.schema.json"
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    {
+      "name": "repair_handoff",
+      "effect": "read",
+      "description": "Proposed bounded patches only (patch_ids, measured/expected, machine-readable apply). Nothing is applied; human approves via approve_repair. Max 2 loops.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "findings"
+        ],
+        "properties": {
+          "findings": {
+            "type": "array"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "patches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "rule_id": {
+                  "type": "string"
+                },
+                "element": {
+                  "type": "string"
+                },
+                "change": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "status": {
+            "const": "awaiting_approval"
+          },
+          "approval_required": {
+            "const": true
+          },
+          "changes_applied": {
+            "const": false
+          }
+        }
+      }
+    },
+    {
+      "name": "submit_with_taste",
+      "description": "Measured checks first, then LLM taste judge (BYOK). Taste findings are labelled source=taste and cannot clear measured failures. Same approval-first report and STOP by default; auto_repair opt-in as submit_for_review.",
+      "input": {
+        "brief": "object",
+        "artifacts": {
+          "dom_css": "string"
+        },
+        "token_contract": "object?"
+      },
+      "headers": {
+        "x-referee-llm-provider": "gemini|openai|anthropic|openrouter|mock",
+        "x-referee-llm-key": "caller key, this request only",
+        "x-referee-llm-model": "optional"
+      },
+      "output": {
+        "run_id": "string",
+        "verdict": "PASS|PASS_WITH_WARNINGS|FAIL|ESCALATE",
+        "findings": "array",
+        "escalation": "object?",
+        "trace": "signed",
+        "status": "awaiting_approval|pass|escalated",
+        "report": "object",
+        "report_text": "string",
+        "proposed_patches": "array",
+        "approval": "object",
+        "repair_report": "object? (only when repair ran)"
+      }
+    },
+    {
+      "name": "approve_repair",
+      "effect": "write",
+      "description": "Explicit human approval of proposed patches: all, some, or none. Approved patches only are applied by the querier-side writer (demo/hosted writer is scaffolding; real application is in the querier's codebase), then resubmitted for a new verdict/report which stops again if still failing. Approving none changes nothing. Without a writer, approved patches are handed back for the querier to apply and resubmit.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "run_id"
+        ],
+        "properties": {
+          "run_id": {
+            "type": "string"
+          },
+          "approved_patch_ids": {
+            "description": "Patch IDs from the report; [] approves none",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "approve": {
+            "enum": [
+              "all",
+              "none"
+            ]
+          },
+          "html": {
+            "type": "string",
+            "description": "Optional current HTML if the querier holds it (e.g. URL-mode source fix)"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "enum": [
+              "awaiting_approval",
+              "pass",
+              "escalated",
+              "repair_declined",
+              "approved_awaiting_writer"
+            ]
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "report": {
+            "type": "object"
+          },
+          "report_text": {
+            "type": "string"
+          },
+          "repair_report": {
+            "type": "object",
+            "description": "Before findings+measured, applied_patches, declined_patch_ids, after cleared/remaining, verdict_change, signed traces both, text"
+          },
+          "approval_result": {
+            "type": "object"
+          },
+          "changes_applied": {
+            "type": "boolean"
+          }
+        }
+      }
+    },
+    {
+      "name": "grant_auto_repair",
+      "effect": "write",
+      "description": "Grant opt-in auto-repair permission (querier's user grants; scoped, revocable). Demo mode uses this to keep the loop with a full before/applied/after repair_report.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "scope": {
+            "enum": [
+              "blockers-only",
+              "major-and-above",
+              "all"
+            ]
+          },
+          "granted_by": {
+            "type": "string"
+          },
+          "max_loops": {
+            "type": "integer",
+            "maximum": 2
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "grant_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "scope": {
+            "type": "string"
+          },
+          "revocable": {
+            "const": true
+          },
+          "status": {
+            "const": "active"
+          }
+        }
+      }
+    },
+    {
+      "name": "revoke_auto_repair",
+      "effect": "write",
+      "description": "Revoke an auto-repair grant. Re-checked before every loop; revoked/unknown grants fail closed to report-only human approval.",
+      "input_schema": {
+        "type": "object",
+        "required": [
+          "grant_id"
+        ],
+        "properties": {
+          "grant_id": {
+            "type": "string"
+          }
+        }
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "grant_id": {
+            "type": "string"
+          },
+          "enabled": {
+            "const": false
+          },
+          "status": {
+            "const": "revoked"
+          }
+        }
+      }
+    }
+  ],
+  "limits": {
+    "max_agent_invocations": 12,
+    "max_repair_loops": 2,
+    "timeout_seconds": 120,
+    "approval_default": "human_approval_first",
+    "auto_repair": "opt_in_scoped_revocable"
+  },
+  "hosting": {
+    "cors": "Access-Control-Allow-Origin: * on public JSON",
+    "https_required": true,
+    "csp": "restrictive; minimal third-party scripts"
+  },
+  "runtime": {
+    "page": "index.html",
+    "actions_endpoint": "POST /actions/{action} (server.mjs) or in-browser JS API (referee.mjs)",
+    "public_key": "GET /public-key \u2014 pin beside this manifest",
+    "standard": "GET /standard \u2014 joe-tao-v1 machine-readable",
+    "stats": "GET /stats \u2014 session tally + persistent anonymised failure dataset",
+    "dataset_export": "GET /dataset/export?format=json|csv \u2014 anonymised rows only (rule, bucket, state, verdict, day)"
+  },
+  "standards": [
+    {
+      "id": "joe-tao-v1",
+      "name": "Joe Tao taste",
+      "version": "1.0.0",
+      "status": "frozen",
+      "document": "JOE-TAO-V1.md",
+      "machine_readable": "standard.json",
+      "summary": "Grouping/hierarchy over chrome; flat; one primary answer; labels at the data; no tiny eyebrows/dot-metadata.",
+      "citation": "Verdicts cite standard + standard_version in the signed trace."
+    }
+  ],
+  "approval_model": {
+    "default": "human_approval_first",
+    "flow": "submit -> verdict + structured report (JSON + report_text) returned to querier, STOP, nothing changed -> human approves patches -> approve_repair(approved_patch_ids) -> writer applies approved only -> resubmit -> new verdict/report (stops again if still failing)",
+    "auto_repair": {
+      "opt_in_only": true,
+      "grant": "auto_repair / permissions.auto_repair in submission, or grant_auto_repair action; querying agent must only set it when its user granted permission",
+      "scope": [
+        "blockers-only",
+        "major-and-above",
+        "all"
+      ],
+      "revocable": "revoke_auto_repair {grant_id}; re-checked before every loop, revoked grant fails closed to report-only",
+      "demo": "Demo mode keeps the auto loop with a full repair_report: before findings+measured, each patch applied, after cleared/remaining, verdict change, signed traces both.",
+      "max_loops": 2
+    },
+    "writer": "Querier-side. The writer in the demo/hosted copy is scaffolding supplied with the submission; in real use the querying agent applies approved patches in its own codebase and resubmits. The referee never edits the querier's build itself."
+  }
+}
