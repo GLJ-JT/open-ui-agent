@@ -1,5 +1,5 @@
 {
-  "name": "referee",
+  "name": "open-ui-agent",
   "version": "1.0.0",
   "type": "module",
   "private": true,
@@ -12,5 +12,10 @@
     "test:llm": "node test-llm.mjs",
     "test:extensions": "node test-extensions.mjs",
     "test:all": "node test.mjs && node test-approval.mjs && node test-llm.mjs && node test-extensions.mjs"
+  },
+  "homepage": "https://glj-jt.github.io/open-ui-agent/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/GLJ-JT/open-ui-agent.git"
   }
 }

@@ -1,7 +1,10 @@
 {
   "brand": {
-    "name": "Referee",
-    "tagline": "The referee, not the library \u2014 independent UI gatekeeper"
+    "name": "Open UI Agent",
+    "tagline": "The referee, not the library \u2014 independent UI gatekeeper",
+    "homepage": "https://glj-jt.github.io/open-ui-agent/",
+    "repository": "https://github.com/GLJ-JT/open-ui-agent",
+    "manifest_url": "https://glj-jt.github.io/open-ui-agent/agent-manifest.json"
   },
   "spec": {
     "profile": "worldwide-agentic-web-mvp",
@@ -9,7 +12,7 @@
   },
   "networks": [
     {
-      "name": "referee",
+      "name": "open-ui-agent",
       "front_man": "referee",
       "hocon": "referee.network.json",
       "description": "Submit screenshot+DOM/CSS/spec+brief+token contract; get PASS/FAIL/ESCALATE with a structured report (findings, measured values, proposed patches, chat-box report_text) and STOP \u2014 human-approval-first by default, nothing changed. Repair only via approve_repair with explicit patch IDs (all/some/none), or under opt-in scoped revocable auto_repair permission (demo mode), which returns a full before/applied/after repair_report with signed traces both sides.",

@@ -1,9 +1,11 @@
-# Referee
+# Open UI Agent
+
+Live: https://glj-jt.github.io/open-ui-agent/ — manifest: https://glj-jt.github.io/open-ui-agent/agent-manifest.json
 
 A second agent whose only job is to not believe the first one.
 
 Coding agents grade their own homework: they build a screen, declare it done,
-and a human finds black-on-dark text on their phone. Referee is an independent,
+and a human finds black-on-dark text on their phone. Open UI Agent is an independent referee:
 public, opinionated gate another agent calls before saying "done". It measures
 the submitted screen against a named, frozen standard (rule book v1.0, Joe
 Tao's design rules), returns PASS / FAIL / ESCALATE with a structured report — findings, measured
