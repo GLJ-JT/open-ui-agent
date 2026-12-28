@@ -262,7 +262,7 @@ const pinScript = pins => `(() => {
     d.textContent = pin.n;
     d.style.cssText = 'position:absolute;z-index:2147483647;width:26px;height:26px;border-radius:50%;' +
       'background:' + pin.colour + ';color:#fff;font:700 14px system-ui;display:flex;align-items:center;' +
-      'justify-content:center;pointer-events:none;left:' + Math.max(0, pin.x - 13) + 'px;top:' + Math.max(0, pin.y - 13) + 'px';
+      'justify-content:center;pointer-events:none;border:2px solid #fff;box-sizing:border-box;left:' + Math.max(2, pin.x - 28) + 'px;top:' + Math.max(2, pin.y - 28) + 'px';
     document.body.appendChild(d);
   }
 })()`;

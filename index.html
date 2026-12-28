@@ -40,11 +40,12 @@
   #status:empty { min-height:0; }
   .preview-wrap { position:relative; height:420px; border-radius:12px; overflow:hidden; background:#fff; }
   iframe { width:100%; height:100%; border:0; display:block; }
-  .pin { position:absolute; width:24px; height:24px; border-radius:50%; background:#dc2626; color:#fff; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; pointer-events:none; }
+  .pin { position:absolute; z-index:2; width:24px; height:24px; border:2px solid #fff; border-radius:50%; background:#dc2626; color:#fff; font-size:13px; font-weight:700; display:flex; align-items:center; justify-content:center; pointer-events:none; }
   .verdict { font-size:28px; font-weight:800; line-height:1.15; margin:0 0 4px; letter-spacing:-.01em; }
   .verdict.FAIL { color:#b91c1c; } .verdict.PASS, .verdict.PASS_WITH_WARNINGS { color:#15803d; } .verdict.ESCALATE { color:#b45309; }
   .finding { display:flex; gap:12px; padding:12px; border-radius:12px; background:#f4f4f6; margin-top:8px; width:100%; text-align:left; font-weight:400; min-height:44px; }
-  .num { flex:0 0 24px; width:24px; height:24px; border-radius:50%; background:#dc2626; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; }
+  .finding .num { flex:0 0 24px; width:24px; height:24px; margin:1px 0 0 2px; border-radius:50%; background:#dc2626; color:#fff; display:flex; align-items:center; justify-content:center; font-weight:700; font-size:13px; }
+  .finding > span:last-child { flex:1 1 auto; min-width:0; overflow-wrap:anywhere; }
   .num.major { background:#b45309; } .num.minor { background:#5b5b62; }
   .finding b { font-size:15px; } .finding span { display:block; font-size:14px; color:#3f3f46; margin-top:2px; }
   pre { background:#17171c; color:#f4f4f6; border-radius:12px; padding:12px; overflow:auto; font-size:12.5px; line-height:1.5; margin:0; }
@@ -237,21 +238,67 @@ $('fetch').onclick = async () => {
 
 function placePins(record) {
   document.querySelectorAll('.pin').forEach(p => p.remove());
-  const doc = $('preview').contentDocument;
+  const frame = $('preview');
+  const doc = frame?.contentDocument;
   if (!doc) return;
-  const all = doc.querySelectorAll('*');
+  // Pins sit diagonally outside an element corner, never over its text.
+  // All four corners are scored by overlap with other visible text (and
+  // pins already placed); the clearest corner wins. Elements outside the
+  // preview viewport get no pin — clamping one onto unrelated content is
+  // worse than none — and scrolling re-places them.
+  const PIN = 24, GAP = 2;
+  const viewH = frame.clientHeight, viewW = frame.clientWidth;
+  const all = [...doc.querySelectorAll('*')];
+  const textRects = all
+    .filter(el => !el.children.length && el.textContent.trim())
+    .map(el => ({ el, r: el.getBoundingClientRect() }))
+    .filter(({ r }) => r.width && r.height && r.bottom > 0 && r.top < viewH);
+  const overlap = (a, b) => Math.max(0, Math.min(a.left + PIN, b.right) - Math.max(a.left, b.left)) *
+                             Math.max(0, Math.min(a.top + PIN, b.bottom) - Math.max(a.top, b.top));
+  const placed = [];
   record.findings.forEach((f, i) => {
     const el = f.evidence?.idx !== undefined ? all[f.evidence.idx] : null;
     if (!el) return;
     const r = el.getBoundingClientRect();
     if (!r.width && !r.height) return;
+    if (r.bottom <= 0 || r.top >= viewH || r.right <= 0 || r.left >= viewW) return;
+    const corners = [
+      { left: r.left - PIN - GAP, top: r.top - PIN - GAP },
+      { left: r.right + GAP, top: r.top - PIN - GAP },
+      { left: r.left - PIN - GAP, top: r.bottom + GAP },
+      { left: r.right + GAP, top: r.bottom + GAP },
+    ].map(c => ({
+      left: Math.max(2, Math.min(c.left, viewW - PIN - 2)),
+      top: Math.max(2, Math.min(c.top, viewH - PIN - 2)),
+    }));
+    let best = corners[0], bestScore = Infinity;
+    for (const c of corners) {
+      let score = placed.reduce((sum, q) => sum + overlap(c, { left: q.left, top: q.top, right: q.left + PIN, bottom: q.top + PIN }) * 4, 0);
+      for (const { el: other, r: or } of textRects) {
+        if (other === el || el.contains(other) || other.contains(el)) continue;
+        score += overlap(c, or);
+      }
+      // Prefer NW on ties: reading order, corner the eye reaches first.
+      if (score < bestScore) { bestScore = score; best = c; }
+    }
+    placed.push(best);
     const pin = document.createElement('div');
     pin.className = 'pin';
     pin.textContent = i + 1;
-    pin.style.left = Math.max(0, r.left - 14) + 'px';
-    pin.style.top = Math.max(0, r.top - 14) + 'px';
+    pin.style.left = best.left + 'px';
+    pin.style.top = best.top + 'px';
     $('preview-wrap').appendChild(pin);
   });
+}
+function watchPreviewScroll(record) {
+  const win = $('preview')?.contentWindow;
+  if (!win) return;
+  let queued = false;
+  win.addEventListener('scroll', () => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; placePins(record); });
+  }, { passive: true });
 }
 
 async function run(keepStatus = false) {
@@ -293,7 +340,7 @@ async function run(keepStatus = false) {
       { id: 'preview', title: 'Submitted screen' }));
     $('preview').setAttribute('sandbox', 'allow-same-origin');
     $('preview').srcdoc = $('html').value;
-    $('preview').onload = () => placePins(record);
+    $('preview').onload = () => { placePins(record); watchPreviewScroll(record); };
   });
 }
 function showRecord(record, previewFn) {
@@ -397,7 +444,7 @@ async function approve(approvedIds) {
       { id: 'preview', title: 'Submitted screen' }));
     $('preview').setAttribute('sandbox', 'allow-same-origin');
     $('preview').srcdoc = $('html').value;
-    $('preview').onload = () => placePins(result);
+    $('preview').onload = () => { placePins(result); watchPreviewScroll(result); };
   });
   $('approval-status').textContent =
     `Applied approved patches only (${result.approval_result.approved_patch_ids.join(', ')}). New verdict above; remaining patches need fresh approval.`;
