@@ -655,6 +655,29 @@ export const GATE_REGISTRY = [
       out.push(`Landing honesty: unsubstantiated proof "${fake[0]}" with no source, period or basis beside it. Substantiate, cut, or flag unverified (rule 33).`);
     return out;
   } },
+  { id: 'landing-slop', rules: [34], run: ({ src, text }) => {
+    // Joe 2027-01-02, Duebird: glow shadow, four small boxes inside
+    // the card, small text under the button. All three are AI slop.
+    const out = [];
+    for (const m of src.matchAll(/box-shadow\s*:\s*([^;}]+)/gi)) {
+      if (!/^none$/i.test(m[1].trim()))
+        out.push('Landing slop: shadow/glow on a landing surface. Product visual is flat, hairline edge only, box-shadow:none; a brand-tinted blur is slop, not brand (rule 34).');
+    }
+    // Nested mini-boxes: 3+ repeated step/tile/mini elements whose
+    // class is given a filled, rounded box in CSS.
+    const counts = {};
+    for (const m of src.matchAll(/class\s*=\s*["']([^"']+)["']/gi))
+      for (const c of m[1].split(/\s+/)) counts[c] = (counts[c] || 0) + 1;
+    for (const [cls, n] of Object.entries(counts)) {
+      if (n < 3 || !/(step|tile|mini|feature-card|stat-box)/i.test(cls)) continue;
+      const rule = src.match(new RegExp('\\.' + cls + '\\s*\\{([^}]*)\\}'));
+      if (rule && /background/.test(rule[1]) && /border-radius/.test(rule[1]))
+        out.push(`Landing slop: nested mini-boxes (.${cls} x${n}) inside the product visual. One surface; sequence and proof in plain text, size and spacing (rule 34).`);
+    }
+    if (/[\u2713\u2714]/.test(text) || /class\s*=\s*["'][^"']*\b(terms|smallprint|small-print|microcopy|tick-list|checklist)\b/i.test(src))
+      out.push('Landing slop: tick list or small-print microcopy under the primary action. Terms live in the button label or pricing; missing price is flagged in the verdict, not as disclaimer text under the CTA (rule 34).');
+    return out;
+  } },
   { id: 'contrast', rules: [8], separate: true, run: ({ src }) => checkFixContrast(src).failures },
 ];
 

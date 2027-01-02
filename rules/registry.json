@@ -1,6 +1,6 @@
 {
   "schema": "joe-ui.registry.v1",
-  "version": "1.11.0",
+  "version": "1.12.0",
   "origin": {
     "intention": "rules/joe-ui-standard.md",
     "tokens": "rules/tokens.json",
@@ -127,6 +127,12 @@
       "appliesWhen": "ctx.isLanding",
       "rules": [
         33
+      ]
+    },
+    "landing-slop": {
+      "appliesWhen": "ctx.isLanding",
+      "rules": [
+        34
       ]
     }
   },
@@ -1524,6 +1530,45 @@
       },
       "tests": [
         "landing-sector"
+      ]
+    },
+    {
+      "id": "joe-34",
+      "number": 34,
+      "title": "Landing anti-slop surface",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 34
+      },
+      "tokens": [
+        "landing.antiSlop"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "landing"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "landing"
+      ],
+      "gate": {
+        "id": "landing-slop",
+        "appliesWhen": "landing-slop"
+      },
+      "tests": [
+        "landing-slop"
       ]
     }
   ]

@@ -557,7 +557,7 @@ console.log('server job tests passed');
   const { EVAL_CASES } = await import('../functions/_lib/eval-cases.mjs');
   // Registry covers all 33 rules, each with tokens, blocks, tests.
   const RULE_REGISTRY = JSON.parse(readFileSync(['../../rules/registry.json','../../open-ui-agent-origin/rules/registry.json'].map((f)=>new URL(f, import.meta.url)).find((u)=>{try{readFileSync(u);return true}catch{return false}}), 'utf8')).rules;
-  assert.equal(RULE_REGISTRY.length, 33);
+  assert.equal(RULE_REGISTRY.length, 34);
   for (const r of RULE_REGISTRY) {
     assert.ok(r.tokens.length && r.promptBlocks.length && r.tests.length, r.id);
     if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate.id || r.gate], r.id);
@@ -627,6 +627,17 @@ console.log('server job tests passed');
   const fakeProof = '<main data-viewport="1440x900"><style>.a{color:#6d28d9}</style><p>Loved by 10,000+ teams, 99.9% uptime</p></main>';
   assert.ok(checkRepairDeterministic(fakeProof, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing)
     .join('\n').includes('Landing honesty'));
+  // Landing slop gate: glow shadow, nested boxes, small print (rule 34).
+  assert.ok(gatesForContext(landing).includes('landing-slop'));
+  assert.ok(!gatesForContext(dash).includes('landing-slop'));
+  const slopLanding = '<main data-viewport="1440x900"><style>.card{background:#fff;box-shadow:0 32px 64px rgba(109,40,168,.12)}.step{background:#faf6ef;border-radius:16px}</style><div class="card"><div class="step">Day 7</div><div class="step">Day 14</div><div class="step">Paid</div></div><p class="terms">Free for 14 days. Confirm price.</p></main>';
+  const slopHits = checkRepairDeterministic(slopLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing).join('\n');
+  assert.ok(slopHits.includes('shadow/glow'), slopHits);
+  assert.ok(slopHits.includes('nested mini-boxes'), slopHits);
+  assert.ok(slopHits.includes('small-print'), slopHits);
+  const flatLanding = '<main data-viewport="1440x900"><style>.card{background:#fff;border:1px solid #e3d5ee;box-shadow:none}.a{color:#6d28a8}</style><h1>Late invoices, chased for you.</h1><div class="card"><p>Day 7 gentle reminder. Paid, chasing stops.</p></div></main>';
+  assert.ok(!checkRepairDeterministic(flatLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing).join('\n').includes('Landing slop'));
+  assert.ok(assembleRescorePrompt(landing).includes('nested mini-boxes'));
   assert.ok(assembleRescorePrompt(dash).includes('report copy'));
   assert.ok(!assembleRescorePrompt(landing).includes('report copy'));
   // Gate triggers in action: report copy only dashboard, dvh only mobile.

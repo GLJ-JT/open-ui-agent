@@ -101,6 +101,7 @@ export function gateApplies(gateId, ctx) {
       return Boolean(ctx?.hasInventory);
     case 'landing-brand':
     case 'landing-claims':
+    case 'landing-slop':
       return Boolean(ctx?.isLanding);
     case 'report-copy':
     case 'invented-status':
