@@ -3,7 +3,7 @@
 // mechanics. Rule intention lives in rules/joe-ui-standard.md; this
 // file only assembles what the classified context triggers.
 import { promotedPromptBlock } from './learning.mjs';
-import { rulePackPromptBlock } from './rule-packs.mjs';
+import { rulePackPromptBlock, RULE_PACKS } from './rule-packs.mjs';
 import { PROMPT_BLOCKS, promptBlocksForContext, assemblePromptBlocks,
   gatesForContext } from './rule-registry.mjs';
 
@@ -35,7 +35,13 @@ export function assembleRepairPrompt(ctx, promotedLessons = []) {
   if (ctx?.isLanding) extras.push(LANDING_REPAIR_EXTRA);
   if (ctx?.scope === 'Mobile' || ctx?.scope === 'Tablet') extras.push(MOBILE_REPAIR_EXTRA);
   if (ctx?.hasForm) extras.push(FORM_REPAIR_EXTRA);
-  return `${REPAIR_BASE}\n${assemblePromptBlocks(ctx)}${extras.length ? '\n' + extras.join('\n') : ''}${promotedPromptBlock(promotedLessons)}`;
+  // Landing final taste pass goes last, after core rules, builder
+  // mechanics and lessons: art direction on top of a correct repair,
+  // never a substitute for it. Dashboard/mobile/form repairs get none.
+  const tasteFinal = ctx?.isLanding
+    ? `\nFinal taste pass, apply last (distilled from taste-skill, MIT, Leonxlnx; Joe rules above win):\n${RULE_PACKS.taste.rules.map((r) => `- ${r}`).join('\n')}`
+    : '';
+  return `${REPAIR_BASE}\n${assemblePromptBlocks(ctx)}${extras.length ? '\n' + extras.join('\n') : ''}${promotedPromptBlock(promotedLessons)}${tasteFinal}`;
 }
 export function assembleRescorePrompt(ctx) {
   const criticals = gatesForContext(ctx)

@@ -11,8 +11,8 @@ import { shouldReflect } from '../functions/_lib/reflection.mjs';
 // desktop dashboard gets Taste, max 3.
 assert.deepEqual(selectRulePacks({ scope: 'Mobile', message: 'checkout form' }).map(p => p.id),
   ['impeccable', 'vercel']);
-assert.ok(selectRulePacks({ scope: 'Desktop', message: 'dashboard sidebar' })
-  .map(p => p.id).includes('taste'));
+assert.ok(!selectRulePacks({ scope: 'Desktop', message: 'dashboard sidebar' })
+  .map(p => p.id).includes('taste')); // taste = landing repair final pass only
 assert.ok(selectRulePacks({ scope: 'Mobile', message: 'animation modal form dashboard' }).length <= 3);
 
 // Dirty shadow lives in Joe core rule 11, not duplicated in packs.

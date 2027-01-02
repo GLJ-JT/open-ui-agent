@@ -604,9 +604,14 @@ console.log('server job tests passed');
     message:'modal animation', hasImage:true,
     inventory:{regions:[{name:'Modal',items:['Close']}],charts:0,tables:0} });
   assert.ok(promptBlocksForContext(motion).includes('motion'));
-  // Desktop alone never means dashboard; taste fires on landing (brand/taste sector).
-  assert.ok(selectRulePacks({ ctx: landing }).map(p => p.id).includes('taste'));
-  assert.ok(selectRulePacks({ ctx: dash }).map(p => p.id).includes('taste'));
+  // Taste is landing repair only, last step: never in critique packs,
+  // never on dashboard repair, always closing a landing repair prompt.
+  assert.ok(!selectRulePacks({ ctx: landing }).map(p => p.id).includes('taste'));
+  assert.ok(!selectRulePacks({ ctx: dash }).map(p => p.id).includes('taste'));
+  assert.ok(assembleRepairPrompt(landing).trimEnd().endsWith('before calling it done.'));
+  assert.ok(assembleRepairPrompt(landing).includes('Final taste pass, apply last'));
+  assert.ok(!assembleRepairPrompt(dash).includes('Final taste pass'));
+  assert.ok(!assembleCritiquePrompt(landing).includes('Final taste pass'));
   // Taste contradiction deleted everywhere.
   assert.ok(!JSON.stringify(RULE_PACKS).includes('first sentence is the decision'));
   // Conditional assembly: landing critique has no workbench block,

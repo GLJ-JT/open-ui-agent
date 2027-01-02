@@ -27,14 +27,25 @@ export const RULE_PACKS = {
       'Press feedback subtle scale, never bounce that fights reading.',
     ],
   },
+  // Landing final taste pass. Chosen over impeccable for this slot:
+  // impeccable (Apache-2.0) is a detector/audit vocabulary, already
+  // synthesised into our gates; taste-skill (MIT) is art direction for
+  // building the page, which is what a landing repair lacks. Distilled
+  // in our words, no upstream text, scripts or assets redistributed.
+  // Applied LAST in repair only, never in critique, and Joe core,
+  // honesty and gates win every conflict.
   taste: {
-    id: 'taste', name: 'Taste repair',
+    id: 'taste', name: 'Taste final pass (landing repair only)',
     source: 'https://github.com/Leonxlnx/taste-skill',
-    version_seen: 'Taste Skill 2.6, seen 2027-01-02',
-    licence: 'MIT upstream; distilled rules only here.',
+    version_seen: 'Taste Skill 2.6.0, licence checked 2027-01-02',
+    licence: 'MIT upstream (Leonxlnx); distilled rules only here, attribution in this comment.',
     rules: [
-      'Rank risk and next action; equal KPI cards with no decision fail.',
-      'Repair preserves layout, brand and content; check the rendered result, not the code claim.',
+      'Read the brief before styling: who buys, what they fear, what only this product can show. Set variance, density and motion low for trust products, higher only when the brief earns it.',
+      'One idea taken from the subject material itself ties composition, colour and copy together; if the idea could sit on any SaaS page, it is not an idea yet.',
+      'Whitespace is placed, never leftover: no empty hero half. Fill the frame with a colour field, oversized type, the real product surface or a labelled sample at full scale; equal left and right content edges.',
+      'Composition before decoration: asymmetric balance, one focal scale jump, sections in decision order, proof beside its claim. Decoration that does not carry the idea is deleted.',
+      'Colour is a field, not a tint: one brand hue family at full strength where it means action or state, neutrals elsewhere, contrast checked in every state.',
+      'Finish on the render, not the code: check the built page at desktop and mobile widths for orphan lines, empty regions, overlap and rag before calling it done.',
     ],
   },
   vercel: {
@@ -58,7 +69,9 @@ export function selectRulePacks({ ctx = null, scope = 'Unknown', message = '', c
   const isDashboard = ctx ? Boolean(ctx.isDashboard)
     : /dashboard|kpi|metric|analytics/.test(text);
   const effScope = ctx?.scope || scope;
-  if (isDashboard || ctx?.isLanding) picks.push('taste');
+  // Taste is landing-only and repair-only: selectRulePacks feeds
+  // critique, so it never picks taste. assembleRepairPrompt appends
+  // the taste final pass last for landing repairs.
   if (ctx ? ctx.hasForm : (codeText || /form|input|checkout|sign ?up|login/.test(text))) picks.push('vercel');
   if (ctx ? ctx.hasMotion : /animat|motion|transition|thinking|queue|steer|drag|sheet|modal|toast/.test(text)) picks.push('emil');
   // No apple pack: mobile type/tap/radius already live in Joe core+mobile blocks.
