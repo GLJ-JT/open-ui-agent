@@ -225,7 +225,7 @@ const dashVerdict = { scope:'Desktop', dissection:{},
       {name:'Revenue table',purpose:'table',items:['Region','Revenue','Growth','North 4.2M']}]}};
 assert.ok(inventoryChecklist(dashVerdict.inventory).join('\n').includes('Quarterly Rev Growth'));
 const goodRepair = `<!doctype html><html><head><style>
-  .app{width:1440px;min-height:810px}button:hover{background:#eee}button:focus-visible{outline:2px solid #111}
+  .app{width:1440px;min-height:810px}button:hover{background:#eee}button:focus-visible{outline:2px solid #111}td{text-align:right}
   </style></head><body><main class="app" data-viewport="1440x810">
   <header><h1>Sales Analysis Dashboard</h1>
   <div class="filter"><button aria-pressed="true">Filter by year 2011-2016</button><button>2017</button></div></header>
@@ -286,6 +286,33 @@ assert.ok(checkRepairDeterministic(goodRepair.replace('</style>',
 assert.deepEqual(checkRepairDeterministic(
   goodRepair.replace('</style>','.main-figure{font-weight:600}</style>'), dashVerdict), []);
 console.log('workbench craft/honesty gate tests passed');
+// Grid and alignment epoch (Joe rule 25; unslop CC BY 4.0 credited
+// in origin): 4px layout spacing, bands, padding density, same type
+// same size, alignment columns, no stray translate, optical
+// whitelist, bento 14 portfolio exception, icon gap fixed 8.
+for (const phrase of ['Grid and alignment, mandatory','multiple of 4','control interior 4-12','related items 2-8','groups 12-24','sections 32-64','compact panel and sidebar 16px','card 20-24px','page edge 24-32px','Same type, same size','right-aligned in one tabular column','No stray translate','Optical padding whitelist','Bento gap 14px is a portfolio-only exception','fixed 8px gap to label','columns 12 desktop, 8 tablet, 4 mobile','margins 32/24/16, gutters 24/20/16'])
+  assert.ok(REPAIR_SHAPE.includes(phrase), phrase);
+assert.ok(RESCORE_SHAPE.toLowerCase().includes('grid misalignment'));
+const { checkGridAlignment } = await import('../functions/api/chat.js');
+// On-grid, optical padding, related gap 2/6, bento exception pass.
+assert.deepEqual(checkGridAlignment(`<style>.app{padding:24px}.row{display:flex;gap:16px;margin:0 0 12px}.label{gap:6px}.nav{gap:2px}.chip{padding:5px 10px}.btn{padding:10px 18px}.bento{gap:14px}.card{padding:20px}td{text-align:right}</style><table><tr><td>1</td></tr></table>`), []);
+// Off-grid margin/gap is critical.
+assert.ok(checkGridAlignment('<style>.x{margin:7px;gap:18px}</style>').join('\n').includes('Grid spacing'));
+// Stray translate off the column line is critical; press scale is not.
+assert.ok(checkGridAlignment('<style>.x{transform:translateX(3px)}</style>').join('\n').includes('stray translate'));
+assert.deepEqual(checkGridAlignment('<style>.x:active{transform:scale(.985)}</style>'), []);
+// Table numbers with no right-aligned column are critical.
+assert.ok(checkGridAlignment('<table><tr><td>4.2M</td></tr></table>').join('\n').includes('right-aligned'));
+// Icon gap not fixed 8 is critical.
+assert.ok(checkGridAlignment('<style>.icon-row{display:flex;gap:12px}</style>').join('\n').includes('icon gap 12px'));
+assert.deepEqual(checkGridAlignment('<style>.icon-row{display:flex;gap:8px}</style>'), []);
+// Sibling cards with mismatched padding are critical.
+assert.ok(checkGridAlignment('<style>.card{padding:20px}.stat-card{padding:16px}</style>').join('\n').includes('different paddings'));
+// Gate is wired into the deterministic repair check.
+assert.ok(checkRepairDeterministic(goodRepair.replace('</style>','.x{margin:7px}</style>'), dashVerdict)
+  .join('\n').includes('Grid spacing'), 'grid wired into gate');
+console.log('grid alignment gate tests passed');
+
 
 // Retry labels distinguish failure kinds; parallel pockets are
 // independent only (inventory + blind brief), dependent stages wait.
