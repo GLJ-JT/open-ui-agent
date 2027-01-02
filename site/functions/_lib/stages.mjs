@@ -234,6 +234,32 @@ export function validateVerdictAgainstInventory(verdict, inventory, meta = {}) {
   }
   return verdict;
 }
+// Interim output (2027-01-02): as soon as inventory lands, the
+// user gets an honest early read instead of only thinking lines.
+// Deterministic from inventory, no extra model call, no decision,
+// no judgement invented: what was read, what is unread, and that
+// the final verdict replaces it. Synthesis still decides.
+export function buildInterim(inventory, meta = {}) {
+  const inv = inventory || {};
+  const regions = Array.isArray(inv.regions) ? inv.regions : [];
+  const app = String(inv.app || meta.brand || '').trim();
+  const scope = ['Desktop','Mobile','Tablet'].includes(meta.scope)
+    ? meta.scope : 'Unknown';
+  const focal = app
+    ? `${app}: ${regions.length} section${regions.length === 1 ? '' : 's'} read. Judgement still running.`
+    : regions.length
+      ? `${regions.length} section${regions.length === 1 ? '' : 's'} read: ${regions.slice(0, 3).map((r) => r.name).filter(Boolean).join(', ')}. Judgement still running.`
+      : 'Screen read. Judgement still running.';
+  const evidence = regions.slice(0, 4).map((r) => {
+    const items = (r.items || []).slice(0, 3).join(', ');
+    return [r.name, r.purpose || items].filter(Boolean).join(': ').slice(0, 240);
+  }).filter(Boolean);
+  const unread = (Array.isArray(inv.unread) ? inv.unread : [])
+    .map((u) => String(u).slice(0, 160)).filter(Boolean);
+  if (unread.length) evidence.push(`Unread, not invented: ${unread.join('; ')}`.slice(0, 240));
+  return { label: 'Early read', interim: true, scope, focal: focal.slice(0, 240),
+    evidence, note: 'Interim only. Final verdict replaces this.' };
+}
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.

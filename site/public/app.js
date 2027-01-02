@@ -801,6 +801,24 @@ const Render = {
     ${(d.critical_issues||[]).length?`<p><b>Critical issues:</b> ${esc(d.critical_issues.join('; '))}</p>`:''}</div></details>`;
     this._dissectionDetails=details; return `<div class="dissect">${keepFix}</div>`;
   },
+  interim(it) {
+    // Early read under the thinking timeline: muted label, focal
+    // draft, evidence read so far, no actions until the final
+    // verdict replaces this card in place. Never saved to history.
+    const el = this.agent(`<p class="interimlabel">${esc(it.label || 'Early read')}</p>
+      <div class="focal interimfocal">${esc(it.focal || '')}</div>
+      ${(it.evidence || []).length ? `<div class="evidence">${it.evidence.map(e =>
+        `<div class="evrow interimev">${esc(e)}</div>`).join('')}</div>` : ''}
+      <p class="scopenote">${esc(it.note || 'Interim only. Final verdict replaces this.')}</p>`,
+      this.interimEl || null);
+    el.classList.add('interim');
+    this.interimEl = el;
+    return el;
+  },
+  clearInterim() {
+    if (this.interimEl) this.interimEl.remove();
+    this.interimEl = null;
+  },
   verdict(v, beforeImg, replaceEl = null) {
     this.lastVerdict = v;
     const cls = v.decision === 'FAIL' ? 'fail' : v.decision === 'PASS' ? 'pass' : 'esc';
@@ -949,15 +967,23 @@ const Controller = {
           const small = t.inner.querySelector('.step.current small');
           if (small) small.textContent = ev.detail;
         }
+        if (ev.type === 'interim') {
+          // Thinking stays; early read card sits below it.
+          Render.interim(ev.interim || {});
+        }
         if (ev.type === 'error') {
           if (run && run.jobId) { const history = Store.state.history.filter(h => h.jobId !== run.jobId);
             Store.set({ history }); Persistence.save(history); Render.history(history); }
           await Render.thinkingDone(t);
-          Render.agent(`<div class="focal">Check did not run.</div><p class="body">${esc(ev.message)}</p>`);
+          Render.agent(`<div class="focal">Check did not run.</div><p class="body">${esc(ev.message)}</p>`,
+            Render.interimEl || null);
+          Render.interimEl = null;
         }
         if (ev.type === 'critique') {
-          // Verdict now, repair updates the same card when it lands.
-          Render.verdict(ev.verdict, beforeImg);
+          // Final critique replaces the interim card in place;
+          // repair then updates the same card when it lands.
+          Render.verdict(ev.verdict, beforeImg, Render.interimEl || null);
+          Render.interimEl = null;
           const history = [{ name: userDisplayName(run?.user, ev.historyName), decision: ev.verdict.decision, at: Date.now(), user: run?.user || null, verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
@@ -967,14 +993,19 @@ const Controller = {
         }
         if (ev.type === 'verdict') {
           await Render.thinkingDone(t);
-          Render.verdict(ev.verdict, beforeImg);
+          Render.verdict(ev.verdict, beforeImg, Render.interimEl || null);
+          Render.interimEl = null;
           const history = [{ name: userDisplayName(run?.user, ev.historyName), decision: ev.verdict.decision, at: Date.now(), user: run?.user || null, verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
       }
-      if (run && run.controller.signal.aborted) await Render.thinkingDone(t, true);
+      if (run && run.controller.signal.aborted) {
+        Render.clearInterim();
+        await Render.thinkingDone(t, true);
+      }
     } catch (err) {
       if (err && err.name === 'AbortError') {
+        Render.clearInterim();
         await Render.thinkingDone(t, true);
       } else {
         await Render.thinkingDone(t);

@@ -1,6 +1,9 @@
 // Open UI Agent chat endpoint, called by the Worker in src/index.js.
 // POST /api/chat, NDJSON event stream:
 //   {type:'status',stage,label,detail} real pipeline stages, in order
+//   {type:'interim',interim:{label:'Early read',focal,evidence,note}}
+//     inventory landed, judgement still running, no decision yet;
+//     final critique/verdict replaces the interim card in place
 //   {type:'critique',verdict:{...repair_status:'building'},historyName}
 //     FAIL verdict shown immediately, repair is a separate stage
 //   {type:'heartbeat',stage:'repair',elapsed_s} every 10s in repair
@@ -37,7 +40,7 @@ import { JOE_THINKING, REPAIR_SHAPE, VERDICT_SHAPE, INVENTORY_SHAPE,
 import { scanCode, inferScope, sanitizeInventory, repairViewport,
   sanitizeViewport } from '../_lib/gates.mjs';
 import { parseVerdict, coerceInventoryStage, sanitizeDissection,
-  validateVerdictAgainstInventory, callStage, buildRepair } from '../_lib/stages.mjs';
+  validateVerdictAgainstInventory, callStage, buildRepair, buildInterim } from '../_lib/stages.mjs';
 
 // Public surface kept stable for tests and inspection; implementation
 // lives in _lib/models.mjs, prompts.mjs, gates.mjs and stages.mjs.
@@ -59,7 +62,7 @@ export { scanCode, repairViewport, sanitizeViewport, inventoryChecklist,
   from '../_lib/gates.mjs';
 export { repairJsonText, parseModelJson, coerceInventoryStage,
   sanitizeDissection, validateVerdictAgainstInventory, validateUnread,
-  callStage } from '../_lib/stages.mjs';
+  callStage, buildInterim } from '../_lib/stages.mjs';
 
 // Promoted lessons cached per isolate; promotion takes effect within
 // minutes without a redeploy.
@@ -393,11 +396,21 @@ export async function onRequestPost({ request, env }) {
               }
               return result;
             };
-            const [invResult, briefResult] = await Promise.allSettled([
-              runPocket('inv', cachedInv, () =>
+            const invPocket = runPocket('inv', cachedInv, () =>
                 callStage({apiKey,glmKey,status,preferModel,stageKind:'inventory',label:'Reading sections',
                   parts:inventoryParts, system:INVENTORY_SHAPE, maxTokens:1800,
-                  coerce:coerceInventoryStage})),
+                  coerce:coerceInventoryStage}));
+            // Interim output: inventory alone is real output, emit
+            // the early read the moment it lands, while the brief
+            // pocket and synthesis keep running. No decision yet.
+            invPocket.then((r) => {
+              try { emit({ type: 'interim', interim: buildInterim(
+                sanitizeInventory(r.json.inventory),
+                { scope: r.json.scope || scopeHint, brand: r.json.brand }) }); }
+              catch { /* interim never blocks the check */ }
+            }, () => {});
+            const [invResult, briefResult] = await Promise.allSettled([
+              invPocket,
               // Stagger: brief starts a beat after inventory so the
               // pockets do not hit free quota in the same instant.
               runPocket('brief', cachedBrief, async () => {
