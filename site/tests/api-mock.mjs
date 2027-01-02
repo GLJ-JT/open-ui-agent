@@ -643,7 +643,8 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(jobsSrc.includes('180 * 1000'), 'stale window beyond heartbeat');
   assert.ok(appSrc.includes('yield* this.checkDirect(payload, signal)'), 'direct stream default');
   assert.ok(chatSrc2.includes('stage:${cacheKey.slice(6)}'), 'stage cache key');
-  assert.ok(stagesSrc.includes('going straight to Flash-Lite'), '429 fast fallback');
+  assert.ok(!stagesSrc.includes('going straight to Flash-Lite'), 'no jump back into cooling provider');
+  assert.ok(stagesSrc.includes('Both providers busy'), 'both-cooling wait once');
   console.log('background interrupted fix tests passed');
 }
 
@@ -857,8 +858,10 @@ console.log('rule registry trigger/gate/eval tests passed');
     assert.equal(st.model, 'glm-4.7-flash');
     assert.equal(urls.filter((u) => u.includes('generativelanguage')).length, 1,
       '429 trips Gemini breaker, rest of chain skipped, straight to GLM');
-    assert.ok(labels.some((l) => l.includes('cooling down, skipping')),
+    assert.ok(labels.filter((l) => l.includes('cooling down')).length <= 1,
       labels.join('|'));
+    assert.equal(labels.filter((l) => l.includes('trying GLM')).length, 1,
+      'one provider switch line: ' + labels.join('|'));
     assert.equal(urls[urls.length - 1], GLM_ENDPOINT);
     assert.equal(glmBody.model, 'glm-4.7-flash');
     assert.equal(glmAuth, 'Bearer zai-test');
@@ -979,7 +982,7 @@ console.log('rule registry trigger/gate/eval tests passed');
     assert.equal(st.model, 'glm-4.7-flash');
     assert.ok(urls.every((u) => u.includes('api.z.ai')),
       'cooling Gemini never fetched: ' + urls.join(','));
-    assert.ok(labels.some((l) => l.includes('cooling down, skipping')),
+    assert.ok(labels.filter((l) => l.includes('cooling down')).length === 1,
       labels.join('|'));
     // Serial pockets on GLM: inventory+brief style parallel
     // callStage(GLM) never overlap at the provider.
@@ -998,6 +1001,55 @@ console.log('rule registry trigger/gate/eval tests passed');
       stageKind: 'inventory', backoffBaseMs: 1,
       validate: (j) => Boolean(j?.decision) })));
     assert.equal(glmMax, 1, 'GLM pockets serial, no concurrent 429');
+    // Cooldown loop regression (2027-01-02 screenshots): Gemini
+    // cooling emits ONE provider line, not one per Gemini model,
+    // and GLM is tried once.
+    resetProviderLimits(); configureProviderLimits({ paceMs: 0 });
+    noteProviderBusy('gemini', { status: 429, retryAfterMs: 60000 });
+    const loopLabels = []; let loopFetches = 0;
+    globalThis.fetch = async () => {
+      loopFetches++;
+      return new Response(JSON.stringify({ choices: [{ message: {
+        content: '{"decision":"PASS"}' } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    await callStage({ apiKey: 'test', glmKey: 'zai-test',
+      parts: [{ text: 'x' }], system: 's',
+      status: (stage, label) => loopLabels.push(label),
+      label: 'Synthesising verdict', stageKind: 'synthesis',
+      backoffBaseMs: 1, validate: (j) => Boolean(j?.decision) });
+    assert.equal(loopLabels.filter((l) => l.includes('cooling down')).length, 1,
+      'one provider cooling line: ' + loopLabels.join('|'));
+    assert.equal(loopFetches, 1, 'GLM tried once');
+    // Both providers cooling: wait the shortest once, try that
+    // provider once, stop. No second wait, no retry loop.
+    resetProviderLimits(); configureProviderLimits({ paceMs: 0 });
+    noteProviderBusy('gemini', { status: 429, retryAfterMs: 60000 });
+    noteProviderBusy('glm', { status: 429, retryAfterMs: 40 });
+    const bothLabels = []; let bothFetches = 0;
+    globalThis.fetch = async (url) => {
+      bothFetches++;
+      assert.ok(String(url).includes('api.z.ai'), 'shortest cooldown provider tried');
+      return new Response(JSON.stringify(
+        { error: { message: 'overloaded' } }), { status: 429 });
+    };
+    await assert.rejects(callStage({ apiKey: 'test', glmKey: 'zai-test',
+      parts: [{ text: 'x' }], system: 's',
+      status: (stage, label) => bothLabels.push(label),
+      label: 'Synthesising verdict', stageKind: 'synthesis',
+      backoffBaseMs: 1, validate: (j) => Boolean(j?.decision) }));
+    assert.equal(bothFetches, 1, 'both cooling: one try then stop');
+    assert.equal(bothLabels.filter((l) => l.includes('Both providers busy')).length, 1,
+      bothLabels.join('|'));
+    assert.ok(!bothLabels.some((l) => /Helium|Hydrogen|Flash/.test(l)
+      && l.includes('cooling')), 'no per-model cooling lines');
+    // Thinking dedupe wiring: server breaker lines once per check,
+    // frontend retry rows collapse in place.
+    const fs2 = await import('node:fs');
+    const chatSrc3 = fs2.readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+    const appSrc2 = fs2.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+    assert.ok(chatSrc3.includes('seenBreakerLines'), 'server breaker dedupe');
+    assert.ok(appSrc2.includes('t.lastKey === key'), 'frontend retry collapse');
   } finally {
     globalThis.fetch = rf;
     const { resetProviderLimits: reset, configureProviderLimits: cfg } =

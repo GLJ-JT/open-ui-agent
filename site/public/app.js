@@ -689,8 +689,21 @@ const Render = {
     }
   },
   thinkingStep(t, label, detail) {
+    // Collapse retries: a retry/cooling/waiting line for the same
+    // stage replaces the previous one in place, whatever model it
+    // names, instead of stacking a loop of near-identical rows.
+    const key = /^(Retrying|Waiting|Gemini|GLM|Both providers)/.test(label)
+      ? label.replace(/with (Helium|Hydrogen|Flash-Lite|Flash|GLM)$/, 'with *')
+          .replace(/\d+s/g, 'Ns')
+      : null;
+    if (key && t.lastKey === key && t.lastRow) {
+      t.lastRow.innerHTML = `<div class="stepin"><span class="slabel">${esc(label)}</span>${detail ? `<small>${esc(detail)}</small>` : ''}</div>`;
+      this.scroll();
+      return;
+    }
     const r = document.createElement('div'); r.className = 'step current';
     r.innerHTML = `<div class="stepin"><span class="slabel">${esc(label)}</span>${detail ? `<small>${esc(detail)}</small>` : ''}</div>`;
+    t.lastKey = key; t.lastRow = r;
     t.count++;
     t.queue.push(r);
     if (!t.timer) {

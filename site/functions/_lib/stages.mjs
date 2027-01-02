@@ -251,44 +251,90 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
   // no next model, so retry the same model instead of dying on the
   // first busy/shape reply: busy up to 3 attempts with exponential
   // backoff, shape/parse once more with a shape reminder.
-  const singleModel = order.length === 1;
   let lastErr=null;
   let prevFailure=null;
   let totalAttempts=0;
   // GLM tail gate: attempted only when every Gemini attempt before
   // it failed busy/quota. One shape/parse/auth failure closes it.
   let geminiBusyOnly=true;
-  const queue=[...order];
+  let queue=[...order];
+  // Breaker is provider-level, so the queue is too (2027-01-02 live
+  // loop: Helium/Hydrogen/Flash/Flash-Lite each announced cooling
+  // down, each followed by trying GLM, stage after stage). A cooling
+  // provider's models leave the queue together with ONE status line.
+  // Every provider cooling: wait the shortest cooldown out ONCE,
+  // try that provider once, then stop. No second wait, no loop.
+  const PROVIDER_LABEL = { gemini: 'Gemini', glm: 'GLM' };
+  let waitedOnce = false;
+  {
+    const providers = [...new Set(queue.map(providerForModel))];
+    const cooling = new Map(providers
+      .map((prov) => [prov, providerCooldownRemainingMs(prov)])
+      .filter(([, ms]) => ms > 0));
+    if (cooling.size && cooling.size < providers.length) {
+      const other = providers.find((prov) => !cooling.has(prov));
+      for (const [prov, ms] of cooling) {
+        status('judging',
+          `${PROVIDER_LABEL[prov]} cooling down, trying ${PROVIDER_LABEL[other]}`,
+          `Provider busy cooldown ${Math.ceil(ms / 1000)}s left, no fake verdict`);
+        prevFailure = { kind: 'busy',
+          detail: `${PROVIDER_LABEL[prov]} quota busy (429), next model only` };
+        lastErr = Object.assign(new Error('provider cooling down'),
+          { status: 429, stageLabel: label,
+            modelLabel: PROVIDER_LABEL[prov], attempts: 0 });
+      }
+      queue = queue.filter((m) => !cooling.has(providerForModel(m)));
+    } else if (cooling.size) {
+      const [prov, ms] = [...cooling].sort((a, b) => a[1] - b[1])[0];
+      status('judging',
+        providers.length > 1
+          ? `Both providers busy, waiting ${Math.ceil(ms / 1000)}s`
+          : `Waiting ${Math.ceil(ms / 1000)}s, ${PROVIDER_LABEL[prov]} cooling down`,
+        'One wait, one try, then stop. Not hammering free quota');
+      await sleep(ms + Math.round(ms * jitterFraction()));
+      queue = [queue.find((m) => providerForModel(m) === prov)];
+      waitedOnce = true;
+    }
+  }
+  // Same-model retry is only for a picked single-model ceiling,
+  // never for an Auto queue filtered down to one cooling provider.
+  const singleModel = order.length === 1 && !waitedOnce;
   for(let i=0;i<queue.length;i++){
     const model=queue[i];
     if (model === GLM_PICK && i > 0 && !geminiBusyOnly) break;
-    // Circuit breaker: a provider that just 429/503'd is skipped
-    // while cooling down when another provider is still queued;
-    // with nowhere else to go, wait the cooldown out once instead
-    // of hammering it and extending the limit.
+    // Breaker tripped mid-stage (parallel pocket): same provider-
+    // level rule. Drop that provider's remaining models together,
+    // one status line; nowhere else to go means one wait, once.
     const cooldownMs = providerCooldownRemainingMs(providerForModel(model));
     if (cooldownMs > 0) {
-      const otherProvider = queue.slice(i + 1)
-        .some((m) => providerForModel(m) !== providerForModel(model));
-      if (otherProvider) {
-        status('judging', `${MODEL_LABEL[model]} cooling down, skipping`,
-          `Provider busy cooldown ${Math.ceil(cooldownMs / 1000)}s left, trying the other provider`);
-        if (queue.slice(i + 1).includes(GLM_PICK) && model !== GLM_PICK) {
-          status('judging', 'Gemini chain busy, trying GLM',
-            'Second provider, free GLM Flash, no fake verdict');
-        }
+      const prov = providerForModel(model);
+      const rest = queue.slice(i + 1)
+        .filter((m) => providerForModel(m) !== prov);
+      if (rest.length) {
+        status('judging',
+          `${PROVIDER_LABEL[prov]} cooling down, trying ${PROVIDER_LABEL[providerForModel(rest[0])]}`,
+          `Provider busy cooldown ${Math.ceil(cooldownMs / 1000)}s left, no fake verdict`);
         prevFailure = { kind: 'busy',
-          detail: `${MODEL_LABEL[model]} quota busy (429), next model only` };
+          detail: `${PROVIDER_LABEL[prov]} quota busy (429), next model only` };
         lastErr = Object.assign(new Error('provider cooling down'),
-          { status: 429, stageLabel: label, modelLabel: MODEL_LABEL[model],
-            attempts: totalAttempts });
+          { status: 429, stageLabel: label,
+            modelLabel: PROVIDER_LABEL[prov], attempts: totalAttempts });
+        queue.splice(i, queue.length - i, ...rest);
+        i--;
         continue;
       }
-      {
-        status('judging', `Waiting ${Math.ceil(cooldownMs / 1000)}s, ${MODEL_LABEL[model]} cooling down`,
-          'Circuit breaker after busy reply, not hammering free quota');
-        await sleep(cooldownMs + Math.round(cooldownMs * jitterFraction()));
+      if (waitedOnce) {
+        lastErr = Object.assign(new Error('provider cooling down'),
+          { status: 429, stageLabel: label,
+            modelLabel: PROVIDER_LABEL[prov], attempts: totalAttempts });
+        break;
       }
+      waitedOnce = true;
+      status('judging',
+        `Waiting ${Math.ceil(cooldownMs / 1000)}s, ${PROVIDER_LABEL[prov]} cooling down`,
+        'One wait, one try, then stop. Not hammering free quota');
+      await sleep(cooldownMs + Math.round(cooldownMs * jitterFraction()));
+      queue.splice(i + 1);
     }
     const actualModel = model === GLM_PICK ? glmModelForParts(parts) : model;
     let busyRetries=0, shapeRetries=0;
@@ -337,28 +383,35 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
         break;
       }
     }
-    // Busy: exponential backoff before switching model, so a
-    // capacity problem is not hammered. Shape/parse: next model
-    // immediately, waiting cannot fix our schema or its output.
-    // 429 quota on a judgement stage: jump straight to Flash-Lite.
-    if (lastErr?.status === 429 && ['synthesis','critique','repair','question'].includes(stageKind)
-        && queue.includes('gemini-3.5-flash-lite') && queue[i] !== 'gemini-3.5-flash-lite') {
-      queue.splice(i + 1, queue.length, 'gemini-3.5-flash-lite',
-        ...(queue.includes(GLM_PICK) ? [GLM_PICK] : []));
-      status('judging', 'Quota busy, going straight to Flash-Lite',
-        'Skipping the busy chain, no fake verdict');
-      continue;
-    }
-    if (isBusyError(lastErr) && i < queue.length - 1 && backoffBaseMs > 0
-        && queue[i + 1] !== GLM_PICK) {
-      const waitMs = busyBackoffMs(i, backoffBaseMs, jitterFraction());
-      status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[queue[i]]} busy`,
-        'Backing off before the next model, not hammering free quota');
-      await sleep(waitMs);
-    }
-    if (queue[i + 1] === GLM_PICK && geminiBusyOnly) {
-      status('judging', 'Gemini chain busy, trying GLM',
-        'Second provider, free GLM Flash, no fake verdict');
+    // Busy trips the provider breaker, so the rest of that
+    // provider's chain leaves together: no per-model cooling lines,
+    // no jump back into the same cooling provider. Shape/parse:
+    // next model immediately, waiting cannot fix our schema.
+    if (isBusyError(lastErr)) {
+      if (waitedOnce) break; // waited once, tried once, stop
+      const prov = providerForModel(queue[i]);
+      const restOther = queue.slice(i + 1)
+        .filter((m) => providerForModel(m) !== prov);
+      if (providerCooldownRemainingMs(prov) > 0 && restOther.length) {
+        // Still cooling and another provider queued: rest of the
+        // cooling provider leaves together, one status line.
+        if (restOther[0] === GLM_PICK && geminiBusyOnly) {
+          status('judging', 'Gemini busy, trying GLM',
+            'Second provider, free GLM Flash, no fake verdict');
+        }
+        queue.splice(i + 1, queue.length - i - 1, ...restOther);
+      } else if (i < queue.length - 1 && backoffBaseMs > 0
+          && queue[i + 1] !== GLM_PICK) {
+        // Cooldown already over (transient busy): chain fallback
+        // with backoff, exact failure named on the retry line.
+        const waitMs = busyBackoffMs(i, backoffBaseMs, jitterFraction());
+        status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[queue[i]]} busy`,
+          'Backing off before the next model, not hammering free quota');
+        await sleep(waitMs);
+      } else if (queue[i + 1] === GLM_PICK && geminiBusyOnly) {
+        status('judging', 'Gemini busy, trying GLM',
+          'Second provider, free GLM Flash, no fake verdict');
+      }
     }
   }
   throw lastErr||new Error('stage failed');
@@ -373,7 +426,7 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
 export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, status, emit, env, preferModel = null, ctx = null, promotedLessons = [] }) {
   const heartbeatMs = REPAIR_HEARTBEAT_MS;
   const startedAt = Date.now();
-  const repairOrder = stageQueue('repair', preferModel, null, { apiKey, glmKey });
+  let repairOrder = stageQueue('repair', preferModel, null, { apiKey, glmKey });
   if (!repairOrder.length) {
     verdict.fix_html = '';
     verdict.repair_status = 'failed';
@@ -435,27 +488,39 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
       let candidate = '';
       let prevRepairFailure = null;
       let geminiBusyOnly = true;
+      let repairWaitedOnce = false;
+      const PROVIDER_LABEL = { gemini: 'Gemini', glm: 'GLM' };
       for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
         const model = repairOrder[modelIndex];
         // GLM tail only after a busy/quota Gemini chain, same gate
         // as callStage. Attempt 2+ rebuilds start from the top of
         // the chain again, so the gate resets per attempt.
         if (model === GLM_PICK && modelIndex > 0 && !geminiBusyOnly) break;
+        // Provider-level breaker, same as callStage: a cooling
+        // provider's models leave together with one status line;
+        // every provider cooling waits once, tries once, stops.
         const repairCooldownMs =
           providerCooldownRemainingMs(providerForModel(model));
         if (repairCooldownMs > 0) {
-          const otherProvider = repairOrder.slice(modelIndex + 1)
-            .some((m) => providerForModel(m) !== providerForModel(model));
-          if (otherProvider) {
-            status('preparing', `${MODEL_LABEL[model]} cooling down, skipping`,
-              `Provider busy cooldown ${Math.ceil(repairCooldownMs / 1000)}s left, trying the other provider`);
+          const prov = providerForModel(model);
+          const rest = repairOrder.slice(modelIndex + 1)
+            .filter((m) => providerForModel(m) !== prov);
+          if (rest.length) {
+            status('preparing',
+              `${PROVIDER_LABEL[prov]} cooling down, trying ${PROVIDER_LABEL[providerForModel(rest[0])]}`,
+              `Provider busy cooldown ${Math.ceil(repairCooldownMs / 1000)}s left, no fake verdict`);
+            repairOrder.splice(modelIndex, repairOrder.length - modelIndex, ...rest);
+            modelIndex--;
             continue;
           }
+          if (repairWaitedOnce) break;
+          repairWaitedOnce = true;
           status('preparing',
-            `Waiting ${Math.ceil(repairCooldownMs / 1000)}s, ${MODEL_LABEL[model]} cooling down`,
-            'Circuit breaker after busy reply, not hammering free quota');
+            `Waiting ${Math.ceil(repairCooldownMs / 1000)}s, ${PROVIDER_LABEL[prov]} cooling down`,
+            'One wait, one try, then stop. Not hammering free quota');
           await sleep(repairCooldownMs +
             Math.round(repairCooldownMs * jitterFraction()));
+          repairOrder.splice(modelIndex + 1);
         }
         currentRepairModel = model;
         if (attempt > 0 || model !== repairOrder[0]) {
@@ -482,12 +547,27 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
           if (stageFailureReason(err, MODEL_LABEL[model]).kind === 'timeout') timedOut = true;
           console.warn(`[OpenUIAgent] repair ${model} failed:`,
             String(err?.status || err).slice(0, 120));
-          if (isBusyError(err) && modelIndex < repairOrder.length - 1
-              && repairOrder[modelIndex + 1] !== GLM_PICK) {
-            const waitMs = busyBackoffMs(modelIndex, BUSY_BACKOFF_BASE_MS, jitterFraction());
-            status('preparing', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
-              'Backing off before the next model, not hammering free quota');
-            await sleep(waitMs);
+          // Busy trips the provider breaker: rest of that
+          // provider leaves together, other provider tried once.
+          if (isBusyError(err)) {
+            if (repairWaitedOnce) break;
+            const prov = providerForModel(model);
+            const restOther = repairOrder.slice(modelIndex + 1)
+              .filter((m) => providerForModel(m) !== prov);
+            if (providerCooldownRemainingMs(prov) > 0 && restOther.length) {
+              if (restOther[0] === GLM_PICK && geminiBusyOnly) {
+                status('preparing', 'Gemini busy, trying GLM',
+                  'Second provider, free GLM Flash, no fake verdict');
+              }
+              repairOrder.splice(modelIndex + 1,
+                repairOrder.length - modelIndex - 1, ...restOther);
+            } else if (modelIndex < repairOrder.length - 1
+                && repairOrder[modelIndex + 1] !== GLM_PICK) {
+              const waitMs = busyBackoffMs(modelIndex, BUSY_BACKOFF_BASE_MS, jitterFraction());
+              status('preparing', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
+                'Backing off before the next model, not hammering free quota');
+              await sleep(waitMs);
+            }
           }
         }
       }

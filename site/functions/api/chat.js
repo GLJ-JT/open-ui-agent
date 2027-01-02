@@ -227,8 +227,25 @@ export async function onRequestPost({ request, env }) {
   const stream = new ReadableStream({
     async start(controller) {
       const emit = (payload) => controller.enqueue(encoder.encode(`${JSON.stringify(payload)}\n`));
-      const status = (stage, label, detail) =>
+      // Thinking dedupe: breaker lines repeat per stage when both
+      // providers are busy (2027-01-02 loop screenshots). One
+      // cooling/trying/waiting line per provider per check, and no
+      // exact consecutive repeats.
+      const seenBreakerLines = new Set();
+      let lastStatusKey = '';
+      const status = (stage, label, detail) => {
+        const key = `${label}|${detail || ''}`;
+        if (key === lastStatusKey) return;
+        const breaker = /^(Gemini|GLM) (cooling down|busy), trying (Gemini|GLM)$/.exec(label)
+          || /^(Both providers busy|Waiting \d+s, (Gemini|GLM) cooling down)$/.exec(label);
+        if (breaker) {
+          const bKey = label.replace(/\d+s/, 'Ns');
+          if (seenBreakerLines.has(bKey)) return;
+          seenBreakerLines.add(bKey);
+        }
+        lastStatusKey = key;
         emit({ type: 'status', stage, label, ...(detail ? { detail } : {}) });
+      };
       const heartbeat = setInterval(() => {
         try { emit({ type: 'ping' }); } catch { /* stream closed */ }
       }, 15000);
