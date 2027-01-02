@@ -623,8 +623,23 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/</g, '&lt;');
 const matrix = () => '<span class="matrix" aria-hidden="true"><i></i><i></i><i></i><i></i></span>';
 const Render = {
-  thread: $('#thread'), messages: $('#messages'),
-  scroll() { this.thread.scrollTop = this.thread.scrollHeight; },
+  thread: $('#thread'), messages: $('#messages'), _scrollRaf: 0,
+  nearBottom() {
+    const t = this.thread;
+    return t.scrollHeight - t.scrollTop - t.clientHeight < 140;
+  },
+  // Batched in rAF: many thinking lines in one frame cause one
+  // scroll write before paint, never a forced reflow per line.
+  // Only follows if the reader is already near the bottom, so
+  // scrolling up to read is never yanked back down.
+  scroll(force = false) {
+    if (!force && !this.nearBottom()) return;
+    if (this._scrollRaf) return;
+    this._scrollRaf = requestAnimationFrame(() => {
+      this._scrollRaf = 0;
+      this.thread.scrollTop = this.thread.scrollHeight;
+    });
+  },
   history(records) {
     $('#history').innerHTML = records.length
       ? records.slice(0, 20).map((h, i) => `<button type="button" class="histrow" data-action="open-history-item" data-index="${i}"><span>${esc(h.name)}</span><b>${esc(h.decision === 'RUNNING' ? 'Checking' : h.decision)}</b></button>`).join('')
@@ -642,7 +657,7 @@ const Render = {
       `<img src="${a.dataUrl}" width="${a.width || 240}" height="${a.height || 160}" alt="Uploaded UI">`).join('');
     const files = atts.filter(a => a.kind === 'code').map(a => `<div>⌘ ${esc(a.name)}</div>`).join('');
     d.innerHTML = `<div class="bubble">${imgs}<div class="bubbletext">${files}${esc(text)}</div></div>`;
-    this.messages.appendChild(d); this.scroll();
+    this.messages.appendChild(d); this.scroll(true);
     return d;
   },
   queue(item) {
@@ -680,9 +695,13 @@ const Render = {
   thinkingReveal(t, row) {
     const prev = t.inner.querySelector('.step.current');
     if (prev) { prev.classList.remove('current'); prev.classList.add('settled'); }
+    // Row takes its final height the moment it is appended (height
+    // reserved in CSS), only opacity/transform animate. Append and
+    // the batched scroll land in the same frame, before paint, so
+    // the page never paints an intermediate shifted layout.
     t.inner.appendChild(row);
     if (t.reduced) row.classList.add('in');
-    else { void row.offsetHeight; row.classList.add('in'); }
+    else requestAnimationFrame(() => row.classList.add('in'));
     this.scroll();
   },
   thinkingDrain(t) {
@@ -733,7 +752,7 @@ const Render = {
         const collapsed = t.el.classList.toggle('collapsed');
         head.setAttribute('aria-expanded', String(!collapsed));
       };
-      void t.el.offsetHeight; t.el.classList.add('collapsed');
+      requestAnimationFrame(() => t.el.classList.add('collapsed'));
       return;
     }
     if (t.queue.length || t.timer) {
@@ -751,7 +770,7 @@ const Render = {
       const collapsed = t.el.classList.toggle('collapsed');
       head.setAttribute('aria-expanded', String(!collapsed));
     };
-    void t.el.offsetHeight; t.el.classList.add('collapsed');
+    requestAnimationFrame(() => t.el.classList.add('collapsed'));
     if (!t.reduced) await new Promise(r => setTimeout(r, 360));
   },
   fixBlock(v, beforeImg) {

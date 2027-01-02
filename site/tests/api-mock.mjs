@@ -1264,4 +1264,17 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(early.evidence.some((e) => e.includes('Unread, not invented')));
   assert.ok(!('decision' in early), 'buildInterim never decides');
   console.log('verdict format validation tests passed');
+
+// Scroll jank: thinking lines reserve height, animate transform/
+// opacity only, autoscroll batched in rAF and only near bottom.
+assert.ok(appCss.includes('.stepsin{overflow:hidden;min-height:96px;'), 'thinking height reserved');
+assert.ok(appCss.includes('.step{color:#5b5b62;min-height:44px;opacity:0;transform:translateY(6px)'), 'step reserved height transform opacity');
+assert.ok(!appCss.includes('.step{display:grid;grid-template-rows:0fr'), 'no per-step layout animation');
+assert.ok(appCss.includes('overflow-anchor:none'), 'scroll anchoring off');
+assert.ok(appJs.includes('nearBottom()'), 'autoscroll only near bottom');
+assert.ok(appJs.includes('if (!force && !this.nearBottom()) return;'), 'reader scrolled up not yanked');
+assert.ok(appJs.includes('this._scrollRaf = requestAnimationFrame'), 'scroll batched in rAF');
+assert.ok(!appJs.includes('void row.offsetHeight'), 'no forced reflow per thinking line');
+assert.ok(!appJs.includes('void t.el.offsetHeight'), 'no forced reflow on collapse');
+console.log('scroll jank assertions passed');
 }
