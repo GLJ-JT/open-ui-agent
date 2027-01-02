@@ -506,7 +506,7 @@ export async function onRequestPost({ request, env }) {
             // Classify once from inventory; every later stage
             // (synthesis, repair, rescore, gates) uses this ctx.
             ctx = classifyScreenContext({ scope: inv.scope || scopeHint,
-              inventory, isDashboard: Boolean(inv.is_dashboard),
+              inventory, isDashboard: Boolean(inv.is_dashboard), isLanding: Boolean(inv.is_landing),
               message, codeText, hasImage: Boolean(imagePart),
               hasCode: Boolean(codeText) });
             rulePacks = selectRulePacks({ ctx, message, codeText, hasImage: Boolean(imagePart) });

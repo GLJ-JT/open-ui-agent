@@ -28,7 +28,7 @@ export const RULE_PACKS = {
     ],
   },
   taste: {
-    id: 'taste', name: 'Taste dashboard repair',
+    id: 'taste', name: 'Taste repair',
     source: 'https://github.com/Leonxlnx/taste-skill',
     version_seen: 'Taste Skill 2.6, seen 2027-01-02',
     licence: 'MIT upstream; distilled rules only here.',
@@ -50,7 +50,7 @@ export const RULE_PACKS = {
 
 // Deterministic selective picking from the classified context.
 // Desktop alone never means dashboard; taste fires only when
-// inventory classified the screen as a dashboard. Packs are deltas
+// inventory classified the screen as dashboard or landing. Packs are deltas
 // only: anything Joe core already says is not repeated here.
 export function selectRulePacks({ ctx = null, scope = 'Unknown', message = '', codeText = '', hasImage = false } = {}) {
   const text = `${message}\n${codeText}`.toLowerCase();
@@ -58,7 +58,7 @@ export function selectRulePacks({ ctx = null, scope = 'Unknown', message = '', c
   const isDashboard = ctx ? Boolean(ctx.isDashboard)
     : /dashboard|kpi|metric|analytics/.test(text);
   const effScope = ctx?.scope || scope;
-  if (isDashboard) picks.push('taste');
+  if (isDashboard || ctx?.isLanding) picks.push('taste');
   if (ctx ? ctx.hasForm : (codeText || /form|input|checkout|sign ?up|login/.test(text))) picks.push('vercel');
   if (ctx ? ctx.hasMotion : /animat|motion|transition|thinking|queue|steer|drag|sheet|modal|toast/.test(text)) picks.push('emil');
   // No apple pack: mobile type/tap/radius already live in Joe core+mobile blocks.

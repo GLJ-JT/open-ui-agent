@@ -637,6 +637,24 @@ export const GATE_REGISTRY = [
   { id: 'grid', rules: [7, 21, 25, 28], run: ({ src }) => checkGridAlignment(src) },
   // Contrast is registered for routing completeness; buildRepair runs
   // it separately because it returns readable pairs, not just failures.
+  { id: 'landing-brand', rules: [31], run: ({ src }) => {
+    // Landing repair must carry brand colour: a greyscale landing
+    // is the dashboard path leaking into marketing. Any saturated
+    // hex/hsl in CSS counts; neutrals alone fail.
+    const hexes = [...src.matchAll(/#([0-9a-f]{6})\b/gi)].map(m => m[1]);
+    const sat = hexes.some(h => {
+      const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16));
+      return Math.max(r, g, b) - Math.min(r, g, b) > 40;
+    }) || /hsl\(\s*\d+\s*,\s*(?:[4-9]\d|100)%/i.test(src);
+    return sat ? [] : ['Landing brand: repair is greyscale. Landing sector expects brand colour: one hue family, accent on primary action and key proof only (rule 31).'];
+  } },
+  { id: 'landing-claims', rules: [33], run: ({ text }) => {
+    const out = [];
+    const fake = text.match(/loved by [\d,]+\+?|\b99\.9%|\b\d+x (?:faster|more|better)\b|trusted by [\d,]+\+?/i);
+    if (fake && !/source|based on|measured|survey|as of/i.test(text))
+      out.push(`Landing honesty: unsubstantiated proof "${fake[0]}" with no source, period or basis beside it. Substantiate, cut, or flag unverified (rule 33).`);
+    return out;
+  } },
   { id: 'contrast', rules: [8], separate: true, run: ({ src }) => checkFixContrast(src).failures },
 ];
 

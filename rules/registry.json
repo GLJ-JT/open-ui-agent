@@ -1,6 +1,6 @@
 {
   "schema": "joe-ui.registry.v1",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "origin": {
     "intention": "rules/joe-ui-standard.md",
     "tokens": "rules/tokens.json",
@@ -26,6 +26,10 @@
     "motion": {
       "when": "ctx.hasMotion",
       "description": "Motion asked about or present in code"
+    },
+    "landing": {
+      "when": "ctx.isLanding",
+      "description": "Landing/marketing sector only, parallel to workbench, classified after inventory"
     }
   },
   "gates": {
@@ -111,6 +115,18 @@
       "rules": [
         5,
         26
+      ]
+    },
+    "landing-brand": {
+      "appliesWhen": "ctx.isLanding",
+      "rules": [
+        31
+      ]
+    },
+    "landing-claims": {
+      "appliesWhen": "ctx.isLanding",
+      "rules": [
+        33
       ]
     }
   },
@@ -1357,6 +1373,157 @@
       "gate": null,
       "tests": [
         "craft-brand"
+      ]
+    },
+    {
+      "id": "joe-30",
+      "number": 30,
+      "title": "Parallel sectors, divert after inventory",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 30
+      },
+      "tokens": [
+        "landing"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "landing"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "landing"
+      ],
+      "gate": null,
+      "tests": [
+        "landing-sector"
+      ]
+    },
+    {
+      "id": "joe-31",
+      "number": 31,
+      "title": "Landing brand and colour freedom",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 31
+      },
+      "tokens": [
+        "landing"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "landing"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "landing"
+      ],
+      "gate": {
+        "id": "landing-brand",
+        "appliesWhen": "landing-brand"
+      },
+      "tests": [
+        "landing-sector"
+      ]
+    },
+    {
+      "id": "joe-32",
+      "number": 32,
+      "title": "Landing composition craft",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 32
+      },
+      "tokens": [
+        "landing"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "landing"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "landing"
+      ],
+      "gate": null,
+      "tests": [
+        "landing-sector"
+      ]
+    },
+    {
+      "id": "joe-33",
+      "number": 33,
+      "title": "Landing honesty",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 33
+      },
+      "tokens": [
+        "landing"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "landing"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "landing"
+      ],
+      "gate": {
+        "id": "landing-claims",
+        "appliesWhen": "landing-claims"
+      },
+      "tests": [
+        "landing-sector"
       ]
     }
   ]

@@ -32,6 +32,7 @@ export function assembleCritiquePrompt(ctx, promotedLessons = [], rulePacks = []
 export function assembleRepairPrompt(ctx, promotedLessons = []) {
   const extras = [];
   if (ctx?.isDashboard) extras.push(WORKBENCH_REPAIR_EXTRA);
+  if (ctx?.isLanding) extras.push(LANDING_REPAIR_EXTRA);
   if (ctx?.scope === 'Mobile' || ctx?.scope === 'Tablet') extras.push(MOBILE_REPAIR_EXTRA);
   if (ctx?.hasForm) extras.push(FORM_REPAIR_EXTRA);
   return `${REPAIR_BASE}\n${assemblePromptBlocks(ctx)}${extras.length ? '\n' + extras.join('\n') : ''}${promotedPromptBlock(promotedLessons)}`;
@@ -83,7 +84,7 @@ export function lowConfidenceBriefFields(brief) {
   return BRIEF_CORE_FIELDS.filter((f) => String(c[f] || '').toLowerCase() === 'low');
 }
 export const INVENTORY_SHAPE = `Inventory only, do not judge, no prose. JSON only, max 14 regions, max 16 items each, purpose max 8 words, items exact short label+value:
-{"is_dashboard":true,"brand":"","industry":"sales operations","scope":"Desktop","inventory":{"app":"","layout":"header, KPI row","palette":{"bg":"#hex","surface":"#hex","text":"#hex","muted":"#hex","accent":"#hex"},"charts":3,"tables":1,"regions":[{"name":"KPI row","purpose":"headline metrics","items":["Quarterly Rev Growth -94.34% CRITICAL"]}],"unread":[]}}
+{"is_dashboard":false,"is_landing":false,"brand":"","industry":"sales operations","scope":"Desktop","inventory":{"app":"","layout":"header, KPI row","palette":{"bg":"#hex","surface":"#hex","text":"#hex","muted":"#hex","accent":"#hex"},"charts":3,"tables":1,"regions":[{"name":"KPI row","purpose":"headline metrics","items":["Quarterly Rev Growth -94.34% CRITICAL"]}],"unread":[]}}
 Cover Left panel, header, each bento section: every metric, table column and value, filter, primary action. charts/tables exact. unread ONLY a present-but-illegible region by its heading, else []; never name an absent chart type, never guessed.`;
 export const BLINDED_BRIEF_SHAPE = `You write a product brief blind. You have NOT seen any UI, screen, copy or layout, and must not invent any. From industry/brand/category alone return JSON only:
 {"user":"who uses this in their job","job":"what they are trying to get done","biggest_interest":"what they care about most","current_step":"where they are in the business operation when they open this","desired_next_step":"what they want to do next after getting what they need","likely_interactions":["what they would click, filter, drill into, write or send"],"business_goal":"what the business gains when this works",
@@ -119,6 +120,8 @@ const RESCORE_CRITICALS = {
   'completeness': 'missing section, metric, table column or value from inventory',
   'chart-table': 'chart or table replaced by prose or dropped',
   'report-copy': 'report copy (analysis sentences, validation essay, verdict banner, paragraph over 12 words)',
+  'landing-brand': 'greyscale landing repair, no brand colour, benefit headline weaker than decoration',
+  'landing-claims': 'unsubstantiated proof, numbers without label/period/basis, trial terms hidden',
   'invented-status': 'invented threshold, status word, baseline or ranking not in inventory, invented content',
   'workbench-weights': 'workbench weight shouting (600 beyond one main figure, or 700/800 in a dashboard), main chart under two thirds width or neighbour a second equal chart',
   'dvh': 'dvh-sized interactive element or layout shift on mobile',
@@ -147,6 +150,7 @@ Hairline edge first, then contact, penumbra, ambient. Opacity falls as blur grow
 
 // Operational repair extras per conditional block. Rule intention
 // comes from generated blocks; these are builder mechanics only.
+const LANDING_REPAIR_EXTRA = `Landing builder mechanics: this is the marketing sector, parallel to dashboard. Do NOT greyscale it. Keep submitted brand character; if weak or absent, a taste pass may introduce one brand hue family with neutrals, accent on the primary action and key proof figure only. Benefit half of headline is strongest contrast text, never thin gradient script. One solid primary, secondary thin outline or text, nav quieter. Proof beside its claim or cut; unsubstantiated counts/uptime/multipliers/ratings deleted or flagged, never polished. Product visual real or labelled illustrative sample answering the buyer's doubt, never fake dashboard numbers. Trial/price terms visible at the action. Display type, balanced rag, whitespace rhythm, no eyebrow/badge/emoji noise.`;
 const WORKBENCH_REPAIR_EXTRA = `Workbench builder mechanics: weights 400/500 only, font-weight:600 on exactly one main figure selector, never 700/800/bold (server normalises repeats to 500 before the gate). No paragraph over 12 words inside the dashboard. The brief carries a completeness checklist; every item appears or is marked unread/human-input. Chart-first: preserve original chart and table count, inline SVG or CSS bars with direct labels. Three text roles only: --text ink, --secondary, --muted. Tabular numerals: font-variant-numeric:tabular-nums; never invent thresholds, status words, baselines, rankings or health labels the inventory does not state.`;
 const MOBILE_REPAIR_EXTRA = `Mobile builder mechanics: body 17px, meta and caption 16px weight 500, labels/buttons/nav 16px, tap targets at least 44px, full-width primary 56px tall radius 20 label 17 weight 500, no dvh, freeze heights in px.`;
 const FORM_REPAIR_EXTRA = `Form builder mechanics: visible label always, placeholder is example only, error next to field with aria-describedby and aria-invalid, focus visible, one primary submit, inputs 44px tall radius 14px, mobile input font at least 16px.`;

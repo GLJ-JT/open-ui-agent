@@ -102,6 +102,7 @@ export function coerceInventoryStage(j) {
   const layout=String(inv.layout||j.layout||'').slice(0,300);
   if(!regions.length&&!app&&!layout) return null;
   return {is_dashboard:Boolean(j.is_dashboard??inv.is_dashboard),
+    is_landing:Boolean(j.is_landing??inv.is_landing),
     brand:String(j.brand||inv.brand||'').slice(0,80),
     industry:String(j.industry||inv.industry||j.category||'').slice(0,160),
     scope:String(j.scope||inv.scope||'Unknown'),

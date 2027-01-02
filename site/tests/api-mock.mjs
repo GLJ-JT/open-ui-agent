@@ -555,9 +555,9 @@ console.log('server job tests passed');
     GATE_REGISTRY } = await import('../functions/api/chat.js');
   const { selectRulePacks, RULE_PACKS } = await import('../functions/_lib/rule-packs.mjs');
   const { EVAL_CASES } = await import('../functions/_lib/eval-cases.mjs');
-  // Registry covers all 29 rules, each with tokens, blocks, tests.
+  // Registry covers all 33 rules, each with tokens, blocks, tests.
   const RULE_REGISTRY = JSON.parse(readFileSync(['../../rules/registry.json','../../open-ui-agent-origin/rules/registry.json'].map((f)=>new URL(f, import.meta.url)).find((u)=>{try{readFileSync(u);return true}catch{return false}}), 'utf8')).rules;
-  assert.equal(RULE_REGISTRY.length, 29);
+  assert.equal(RULE_REGISTRY.length, 33);
   for (const r of RULE_REGISTRY) {
     assert.ok(r.tokens.length && r.promptBlocks.length && r.tests.length, r.id);
     if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate.id || r.gate], r.id);
@@ -580,7 +580,22 @@ console.log('server job tests passed');
   const landing = classifyScreenContext({ scope:'Desktop', isDashboard:false,
     message:'landing hero pricing', hasImage:true,
     inventory:{regions:[{name:'Hero',items:['Start']}],charts:0,tables:0} });
-  assert.deepEqual(promptBlocksForContext(landing), ['core']);
+  assert.equal(landing.screenType, 'landing');
+  assert.equal(landing.path, 'landing');
+  assert.deepEqual(promptBlocksForContext(landing), ['core','landing']);
+  assert.ok(gatesForContext(landing).includes('landing-brand'));
+  assert.ok(!gatesForContext(landing).includes('report-copy'));
+  assert.ok(!gatesForContext(dash).includes('landing-brand'));
+  // Sign-up CTA does not divert landing into form sector.
+  const landingSignup = classifyScreenContext({ scope:'Desktop', isDashboard:false,
+    message:'landing hero sign up free pricing', hasImage:true,
+    inventory:{regions:[{name:'Hero',items:['Sign up free']}],charts:0,tables:0} });
+  assert.equal(landingSignup.screenType, 'landing');
+  // Inventory is_landing authoritative over keywords.
+  const invLanding = classifyScreenContext({ scope:'Desktop', isDashboard:false,
+    isLanding:true, message:'check this', hasImage:true,
+    inventory:{regions:[{name:'Hero',items:['Start']}],charts:0,tables:0} });
+  assert.ok(promptBlocksForContext(invLanding).includes('landing'));
   const question = classifyScreenContext({ scope:'Unknown', message:'why is my UI confusing?' });
   assert.equal(question.screenType, 'question');
   assert.deepEqual(promptBlocksForContext(question), ['core']);
@@ -589,8 +604,8 @@ console.log('server job tests passed');
     message:'modal animation', hasImage:true,
     inventory:{regions:[{name:'Modal',items:['Close']}],charts:0,tables:0} });
   assert.ok(promptBlocksForContext(motion).includes('motion'));
-  // Desktop alone never means dashboard, taste never fires on landing.
-  assert.ok(!selectRulePacks({ ctx: landing }).map(p => p.id).includes('taste'));
+  // Desktop alone never means dashboard; taste fires on landing (brand/taste sector).
+  assert.ok(selectRulePacks({ ctx: landing }).map(p => p.id).includes('taste'));
   assert.ok(selectRulePacks({ ctx: dash }).map(p => p.id).includes('taste'));
   // Taste contradiction deleted everywhere.
   assert.ok(!JSON.stringify(RULE_PACKS).includes('first sentence is the decision'));
@@ -602,6 +617,16 @@ console.log('server job tests passed');
   assert.ok(assembleRepairPrompt(dash, promoted).includes('near white'));
   assert.ok(assembleCritiquePrompt(dash, promoted).includes('near white'));
   assert.ok(!assembleRepairPrompt(landing).includes('[workbench rules]'));
+  assert.ok(assembleRepairPrompt(landing).includes('[landing rules]'));
+  assert.ok(assembleRepairPrompt(landing).includes('Do NOT greyscale'));
+  assert.ok(!assembleRepairPrompt(dash).includes('[landing rules]'));
+  // Landing gates: greyscale repair fails brand, fake proof fails claims.
+  const greyLanding = '<main data-viewport="1440x900"><style>body{background:#fff;color:#111}</style><h1>Hi</h1></main>';
+  assert.ok(checkRepairDeterministic(greyLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing)
+    .join('\n').includes('Landing brand'));
+  const fakeProof = '<main data-viewport="1440x900"><style>.a{color:#6d28d9}</style><p>Loved by 10,000+ teams, 99.9% uptime</p></main>';
+  assert.ok(checkRepairDeterministic(fakeProof, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing)
+    .join('\n').includes('Landing honesty'));
   assert.ok(assembleRescorePrompt(dash).includes('report copy'));
   assert.ok(!assembleRescorePrompt(landing).includes('report copy'));
   // Gate triggers in action: report copy only dashboard, dvh only mobile.
