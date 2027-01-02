@@ -50,6 +50,7 @@ async function submitForReview(request, env) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     // Optional BYOK for peer agents: forwarded per request, never stored or logged.
     body: JSON.stringify({ message: String(body.message || 'Check this UI').slice(0, 2000), attachments,
+      ...(body.model ? { model: String(body.model).slice(0, 64) } : {}),
       ...(body.byok ? { byok: body.byok } : {}) }),
   });
   const stream = await chatPost({ request: inner, env });

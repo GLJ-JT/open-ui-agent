@@ -19,6 +19,11 @@
 // OPEN_UI_AGENT_GLM secret (ZAI_API_KEY also read), attempted only
 // after the Gemini chain is
 // busy/quota, or alone when GLM is picked in the model selector.
+// BYOK (2027-01-02): a visitor key for any registry provider
+// (OpenAI, Anthropic, OpenRouter, DeepSeek, Qwen, Mistral, xAI,
+// Groq, Together, Fireworks, Moonshot, NVIDIA, SiliconFlow, Cohere,
+// Gemini, GLM, or a custom OpenAI-compatible endpoint) runs the
+// check on their quota; see _lib/providers.mjs.
 //
 // Learning loop: shared feedback episodes live in KV (feedback.js).
 // Only human-promoted lessons enter the prompt below, versioned in
@@ -31,10 +36,12 @@ import {
 } from '../_lib/learning.mjs';
 import { selectRulePacks } from '../_lib/rule-packs.mjs';
 import { classifyScreenContext, promptBlocksForContext } from '../_lib/rule-registry.mjs';
-import { MODEL_LABEL, resolveModelPreference, stageModelOrder, GLM_PICK,
+import { resolveModelPreference, stageQueue, GLM_PICK,
   POCKET_STAGGER_MS, sleep, checkErrorMessage, stageFailureReason,
   providerSlotName }
   from '../_lib/models.mjs';
+import { parseByok, byokLabels, labelForModel, providerLabel,
+  PROVIDER_BY_ID, VISITOR_ONLY_IDS } from '../_lib/providers.mjs';
 import { JOE_THINKING, REPAIR_SHAPE, VERDICT_SHAPE, INVENTORY_SHAPE,
   BLINDED_BRIEF_SHAPE, SYNTHESIS_SHAPE, RESCORE_SHAPE,
   assembleCritiquePrompt, lowConfidenceBriefFields } from '../_lib/prompts.mjs';
@@ -64,6 +71,9 @@ export { scanCode, repairViewport, sanitizeViewport, inventoryChecklist,
 export { repairJsonText, parseModelJson, coerceInventoryStage,
   sanitizeDissection, validateVerdictAgainstInventory, validateUnread,
   callStage, buildInterim } from '../_lib/stages.mjs';
+export { parseByok, validateCustomEndpoint, PROVIDERS, PROVIDER_BY_ID,
+  VISITOR_ONLY_IDS, labelForModel, callByokProvider }
+  from '../_lib/providers.mjs';
 
 // Promoted lessons cached per isolate; promotion takes effect within
 // minutes without a redeploy.
@@ -137,27 +147,13 @@ export function userHistoryName(message, attachmentName) {
   return String(attachmentName || text || 'Check').slice(0, 80);
 }
 
-// BYOK: visitor Gemini/GLM keys arrive per request in body.byok,
+// BYOK: visitor keys for any provider in the registry arrive per
+// request in body.byok (providers.mjs owns shape and validation),
 // live only in this request's memory, and are never stored, cached
-// or logged. Absent visitor key falls back to the publisher Worker
-// secret for that provider. A present-but-invalid visitor key errors
-// plainly; it never silently burns the publisher key instead.
-export function parseByok(value) {
-  if (value == null) return { gemini: null, glm: null };
-  if (typeof value !== 'object' || Array.isArray(value)) return null;
-  const clean = (v) => {
-    if (v == null || v === '') return null;
-    if (typeof v !== 'string') return undefined;
-    const key = v.trim();
-    if (!key) return null;
-    if (key.length < 10 || key.length > 256 || /\s/.test(key)) return undefined;
-    return key;
-  };
-  const gemini = clean(value.gemini);
-  const glm = clean(value.glm);
-  if (gemini === undefined || glm === undefined) return null;
-  return { gemini, glm };
-}
+// or logged. Absent Gemini/GLM visitor key falls back to the
+// publisher Worker secret for that provider; visitor-only providers
+// run only on their own key. A present-but-invalid visitor key
+// errors plainly; it never silently burns the publisher key instead.
 
 export async function cacheKeyFor({ message, imageData, codeText, preferModel, promptVersion }) {
   if (!imageData && !codeText) return null;
@@ -204,18 +200,24 @@ export async function onRequestPost({ request, env }) {
   }
   const publisherGlmKey = String(env.OPEN_UI_AGENT_GLM || env.ZAI_API_KEY || '').trim() || null;
   const publisherGeminiKey = String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim();
-  const glmKey = byok.glm || publisherGlmKey;
-  const hasGeminiKey = Boolean(byok.gemini || publisherGeminiKey);
+  const glmKey = byok.keys.glm || publisherGlmKey;
+  const apiKey = byok.keys.gemini || publisherGeminiKey;
+  // Visitor-only providers with a key, registry order. Auto runs
+  // them first (their quota, their choice); see stageQueue.
+  const visitorProviders = VISITOR_ONLY_IDS.filter((id) => byok.keys[id]);
+  const providers = { keys: byok.keys, models: byok.models,
+    customEndpoint: byok.customEndpoint, customAuth: byok.customAuth,
+    visitorProviders };
   // Visitor keys pace/cool down in their own slot, never the
   // publisher's. Publisher fallback keeps the shared slot.
-  const keySlots = {
-    gemini: byok.gemini ? providerSlotName('gemini', byok.gemini) : 'gemini',
-    glm: byok.glm ? providerSlotName('glm', byok.glm) : 'glm',
-  };
-  const usingByok = Boolean(byok.gemini || byok.glm);
-  const firstModelLabel = (preferModel === GLM_PICK || !hasGeminiKey)
-    ? MODEL_LABEL[GLM_PICK]
-    : MODEL_LABEL[stageModelOrder('synthesis', preferModel)[0]];
+  const keySlots = { gemini: 'gemini', glm: 'glm' };
+  for (const [id, key] of Object.entries(byok.keys)) {
+    keySlots[id] = providerSlotName(id, key);
+  }
+  const usingByok = Object.keys(byok.keys).length > 0;
+  const firstQueue = stageQueue('synthesis', preferModel, null,
+    { apiKey, glmKey, visitorProviders });
+  const firstModelLabel = labelForModel(firstQueue[0] || preferModel);
   const message = String(body?.message || 'Check this UI').trim().slice(0, MAX_MESSAGE_CHARS)
     || 'Check this UI';
   const attachments = Array.isArray(body?.attachments) ? body.attachments.slice(0, 4) : [];
@@ -245,12 +247,18 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  const apiKey = byok.gemini || publisherGeminiKey;
-  if (!apiKey && !glmKey) {
+  if (!apiKey && !glmKey && !visitorProviders.length) {
     return jsonError(503, 'Open UI Agent is not configured yet. Please try again later.');
   }
   if (preferModel === GLM_PICK && !glmKey) {
     return jsonError(503, 'GLM is not configured yet. Add your own GLM key, or pick Auto or a Gemini model.');
+  }
+  if (String(preferModel || '').startsWith('byok:')) {
+    const picked = preferModel.slice(5);
+    if (!PROVIDER_BY_ID[picked] || !byok.keys[picked]) {
+      return jsonError(503,
+        `${providerLabel(picked)} key is not added. Add it in Your API key, or pick Auto.`);
+    }
   }
 
   const promotedLessons = await loadPromotedLessons(env);
@@ -287,8 +295,8 @@ export async function onRequestPost({ request, env }) {
       const status = (stage, label, detail) => {
         const key = `${label}|${detail || ''}`;
         if (key === lastStatusKey) return;
-        const breaker = /^(Gemini|GLM) (cooling down|busy), trying (Gemini|GLM)$/.exec(label)
-          || /^(Both providers busy|Waiting \d+s, (Gemini|GLM) cooling down)$/.exec(label);
+        const breaker = /^.+ (cooling down|busy), trying .+$/.exec(label)
+          || /^(All providers busy|Waiting \d+s, .+ cooling down)$/.exec(label);
         if (breaker) {
           const bKey = label.replace(/\d+s/, 'Ns');
           if (seenBreakerLines.has(bKey)) return;
@@ -302,9 +310,10 @@ export async function onRequestPost({ request, env }) {
       }, 15000);
       try {
         if (usingByok) {
+          const labels = byokLabels(byok);
           status('reading',
-            byok.gemini && byok.glm ? 'Using your Gemini and GLM keys'
-              : byok.gemini ? 'Using your Gemini key' : 'Using your GLM key',
+            labels.length === 1 ? `Using your ${labels[0]} key`
+              : `Using your ${labels.join(', ')} keys`,
             'Sent with this check only. Not stored or logged here.');
         }
         // Cache hit: same screen checked before, stored verdict
@@ -341,7 +350,7 @@ export async function onRequestPost({ request, env }) {
           verdict.prompt_version = promptVersion;
           verdict.rule_packs = rulePacks.map((p) => p.id);
           verdict.rule_blocks = promptBlocksForContext(ctx);
-          await buildRepair({ apiKey, glmKey, keySlots, verdict, codeText, status, emit, env, preferModel, promotedLessons });
+          await buildRepair({ apiKey, glmKey, providers, keySlots, verdict, codeText, status, emit, env, preferModel, promotedLessons });
           emit({ type: 'repair', verdict, historyName: 'Repair retry' });
           emit({ type: 'done' });
           return;
@@ -441,7 +450,7 @@ export async function onRequestPost({ request, env }) {
               return result;
             };
             const invPocket = runPocket('inv', cachedInv, () =>
-                callStage({apiKey,glmKey,keySlots,status,preferModel,stageKind:'inventory',label:'Reading sections',
+                callStage({apiKey,glmKey,providers,keySlots,status,preferModel,stageKind:'inventory',label:'Reading sections',
                   parts:inventoryParts, system:INVENTORY_SHAPE, maxTokens:1800,
                   coerce:coerceInventoryStage}));
             // Interim output: inventory alone is real output, emit
@@ -459,7 +468,7 @@ export async function onRequestPost({ request, env }) {
               // pockets do not hit free quota in the same instant.
               runPocket('brief', cachedBrief, async () => {
                 await sleep(POCKET_STAGGER_MS);
-                return callStage({apiKey,glmKey,keySlots,status,preferModel,stageKind:'brief',label:'Writing blinded brief',
+                return callStage({apiKey,glmKey,providers,keySlots,status,preferModel,stageKind:'brief',label:'Writing blinded brief',
                   parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
                   system:BLINDED_BRIEF_SHAPE, maxTokens:700,
                   validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)});
@@ -506,7 +515,7 @@ export async function onRequestPost({ request, env }) {
             if(lowFields.length) status('judging','Brief confidence low',`Checked against inventory, not blocking: ${lowFields.join(', ')}`);
             status('judging','Synthesising data and context','After inventory and brief: ideal, predicted gaze, score, then keep and fix');
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
-            const synth = await callStage({apiKey,glmKey,keySlots,status,preferModel,stageKind:'synthesis',label:'Synthesising verdict',
+            const synth = await callStage({apiKey,glmKey,providers,keySlots,status,preferModel,stageKind:'synthesis',label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
               system:synthSystem, maxTokens:3000,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
@@ -517,7 +526,7 @@ export async function onRequestPost({ request, env }) {
               verdict.dissection.brief = sanitizeDissection({brief:briefStage.json})?.brief || verdict.dissection.brief;
               verdict.dissection.score_standard = {
                 rubric:(verdict.dissection.score?.breakdown||[]).map((x)=>x.part),
-                model:MODEL_LABEL[synth.model], model_id:synth.model, rescore_model:'',
+                model:synth.label || labelForModel(synth.model), model_id:synth.model, rescore_model:'',
                 standard:'same rubric parts, same model standard, before/after only'};
             }
             // Low brief confidence never blocks: inventory evidence
@@ -525,14 +534,14 @@ export async function onRequestPost({ request, env }) {
             // ESCALATE survives only when genuinely blocking.
             validateVerdictAgainstInventory(verdict, inventory,
               { brand: inv.brand, industry: inv.industry });
-            verdict.model = MODEL_LABEL[synth.model];
-            status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
+            verdict.model = synth.label || labelForModel(synth.model);
+            status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${synth.label || labelForModel(synth.model)}`);
           } else {
-            const stage = await callStage({apiKey,glmKey,keySlots,status,preferModel,stageKind:'question',label:'Judging the question',
+            const stage = await callStage({apiKey,glmKey,providers,keySlots,status,preferModel,stageKind:'question',label:'Judging the question',
               parts:input, system:systemInstruction, maxTokens:2500,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(stage.json), scopeHint);
-            verdict.model = MODEL_LABEL[stage.model];
+            verdict.model = stage.label || labelForModel(stage.model);
           }
           verdict.prompt_version = promptVersion;
           verdict.rule_packs = rulePacks.map((p) => p.id);
@@ -549,13 +558,13 @@ export async function onRequestPost({ request, env }) {
                 ? [{ text: `${input[0].text}\nBlinded brief context: ${JSON.stringify(err.briefJson)}` },
                    ...input.slice(1)]
                 : input;
-              const fb = await callStage({apiKey,glmKey,keySlots,status,preferModel,stageKind:'critique',label:'Judging the UI',
+              const fb = await callStage({apiKey,glmKey,providers,keySlots,status,preferModel,stageKind:'critique',label:'Judging the UI',
                 parts:fbParts, system:systemInstruction, maxTokens:2500,
                 
                 validate:(j)=>Boolean(j?.decision&&j?.focal)});
               verdict = validateVerdictAgainstInventory(
                 parseVerdict(JSON.stringify(fb.json), scopeHint), null, {});
-              verdict.model = MODEL_LABEL[fb.model];
+              verdict.model = fb.label || labelForModel(fb.model);
               verdict.prompt_version = promptVersion;
               verdict.rule_packs = rulePacks.map((p) => p.id);
           verdict.rule_blocks = promptBlocksForContext(ctx);
@@ -581,7 +590,7 @@ export async function onRequestPost({ request, env }) {
           // rerun repair only, without re-judging the screen.
           emit({ type: 'critique', historyName,
             verdict: { ...verdict, fix_html: '', repair_status: 'building' } });
-          await buildRepair({ apiKey, glmKey, keySlots, verdict, codeText, status, emit, env, preferModel, ctx, promotedLessons });
+          await buildRepair({ apiKey, glmKey, providers, keySlots, verdict, codeText, status, emit, env, preferModel, ctx, promotedLessons });
           await storeCache();
           emit({ type: 'repair', verdict, historyName });
         } else if (verdict) {

@@ -644,7 +644,7 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appSrc.includes('yield* this.checkDirect(payload, signal)'), 'direct stream default');
   assert.ok(chatSrc2.includes('stage:${cacheKey.slice(6)}'), 'stage cache key');
   assert.ok(!stagesSrc.includes('going straight to Flash-Lite'), 'no jump back into cooling provider');
-  assert.ok(stagesSrc.includes('Both providers busy'), 'both-cooling wait once');
+  assert.ok(stagesSrc.includes('All providers busy'), 'both-cooling wait once');
   console.log('background interrupted fix tests passed');
 }
 
@@ -1050,7 +1050,7 @@ console.log('rule registry trigger/gate/eval tests passed');
       label: 'Synthesising verdict', stageKind: 'synthesis',
       backoffBaseMs: 1, validate: (j) => Boolean(j?.decision) }));
     assert.equal(bothFetches, 1, 'both cooling: one try then stop');
-    assert.equal(bothLabels.filter((l) => l.includes('Both providers busy')).length, 1,
+    assert.equal(bothLabels.filter((l) => l.includes('All providers busy')).length, 1,
       bothLabels.join('|'));
     assert.ok(!bothLabels.some((l) => /Helium|Hydrogen|Flash/.test(l)
       && l.includes('cooling')), 'no per-model cooling lines');
@@ -1287,9 +1287,10 @@ console.log('scroll jank assertions passed');
   const { parseByok, providerSlotName, resetProviderLimits } =
     await import('../functions/api/chat.js');
   resetProviderLimits();
-  assert.deepEqual(parseByok(null), { gemini: null, glm: null });
-  assert.deepEqual(parseByok({ gemini: ' visitor-gemini-key-123 ' }),
-    { gemini: 'visitor-gemini-key-123', glm: null });
+  assert.deepEqual(parseByok(null),
+    { keys: {}, models: {}, customEndpoint: null, customAuth: 'bearer' });
+  assert.deepEqual(parseByok({ gemini: ' visitor-gemini-key-123 ' }).keys,
+    { gemini: 'visitor-gemini-key-123' });
   assert.equal(parseByok({ gemini: 'has spaces in it ok' }), null);
   assert.equal(parseByok({ glm: 'short' }), null);
   assert.equal(parseByok('nope'), null);
@@ -1380,12 +1381,241 @@ console.log('scroll jank assertions passed');
   assert.ok(appJs.includes("Bus.on('remove-byok'"), 'BYOK remove wired');
   assert.ok(appJs.includes("'Use your own API key'"), 'model menu BYOK entry');
   assert.ok(indexHtml.includes('id="byokModal"'), 'BYOK modal in page');
-  assert.ok(indexHtml.includes('id="byokGemini" type="password"'), 'Gemini key password input');
-  assert.ok(indexHtml.includes('id="byokGlm" type="password"'), 'GLM key password input');
+  assert.ok(indexHtml.includes('id="byokProvider"'), 'provider picker in modal');
+  assert.ok(indexHtml.includes('id="byokKey" type="password"'), 'key password input');
+  assert.ok(indexHtml.includes('id="byokModel"'), 'optional model override input');
+  assert.ok(indexHtml.includes('id="byokEndpoint"'), 'custom endpoint input');
+  assert.ok(appJs.includes("id: 'anthropic'") && appJs.includes("id: 'custom'"),
+    'client provider list mirrors registry');
   assert.ok(indexHtml.includes('never stored or logged on the server'), 'modal states the deal plainly');
   assert.ok(indexHtml.includes('data-action="show-byok"'), 'sidebar BYOK entry');
   const manifest = JSON.parse(fs.readFileSync(
     new URL('../public/agent-manifest.json', import.meta.url), 'utf8'));
   assert.equal(manifest.deployment.direct_byok, true, 'manifest declares BYOK');
   console.log('byok tests passed');
+}
+
+// BYOK all providers: registry transports, vision parts, ordering,
+// picker, custom endpoint SSRF guard, auth stop, no key leakage.
+{
+  const { parseByok, validateCustomEndpoint, PROVIDERS, stageQueue,
+    resolveModelPreference, resetProviderLimits } =
+    await import('../functions/api/chat.js');
+  resetProviderLimits();
+  // Validation: unknown provider/model/field and partial custom die.
+  assert.equal(parseByok({ nope: 'visitor-key-123456' }), null);
+  assert.equal(parseByok({ openai: 'visitor-key-123456', extra: 1 }), null);
+  assert.equal(parseByok({ openai: 'visitor-key-123456',
+    models: { openai: 'bad model!' } }), null);
+  assert.equal(parseByok({ custom: 'visitor-key-123456' }), null,
+    'custom without endpoint and model rejected');
+  assert.equal(parseByok({ custom: 'visitor-key-123456',
+    models: { custom: 'my-model' },
+    customEndpoint: 'http://api.example.com/v1' }), null, 'http rejected');
+  for (const bad of ['https://localhost/v1', 'https://127.0.0.1/v1',
+    'https://10.0.0.5/v1', 'https://192.168.1.1/v1',
+    'https://169.254.169.254/latest', 'https://172.16.0.1/v1',
+    'https://[::1]/v1', 'https://host.internal/v1',
+    'https://user:pass@api.example.com/v1']) {
+    assert.equal(validateCustomEndpoint(bad), null, bad);
+  }
+  assert.equal(validateCustomEndpoint('https://api.example.com/v1'),
+    'https://api.example.com/v1/chat/completions');
+  assert.equal(validateCustomEndpoint('https://api.example.com'),
+    'https://api.example.com/v1/chat/completions');
+  assert.equal(
+    validateCustomEndpoint('https://r.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21'),
+    'https://r.openai.azure.com/openai/deployments/gpt-4o/chat/completions?api-version=2024-10-21',
+    'full Azure URL untouched');
+  // Queue: visitor providers primary in Auto, alone when picked.
+  assert.deepEqual(stageQueue('synthesis', null, null,
+    { apiKey: 'k', glmKey: 'z', visitorProviders: ['openai', 'anthropic'] }),
+    ['byok:openai', 'byok:anthropic', 'gemini-helium', 'gemini-4-hydrogen',
+     'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'glm']);
+  assert.deepEqual(stageQueue('synthesis', 'byok:openai', null,
+    { apiKey: 'k', glmKey: 'z', visitorProviders: ['openai'] }), ['byok:openai']);
+  assert.deepEqual(stageQueue('synthesis', 'byok:openai', null,
+    { apiKey: 'k', glmKey: 'z', visitorProviders: [] }), []);
+  assert.equal(resolveModelPreference('byok:anthropic'), 'byok:anthropic');
+  assert.equal(resolveModelPreference('byok:../../etc'), null);
+
+  const seen = [];
+  const rf = globalThis.fetch;
+  let failNext = null;
+  globalThis.fetch = async (url, opts = {}) => {
+    const body = JSON.parse(opts.body || '{}');
+    seen.push({ url: String(url), headers: opts.headers || {}, body,
+      redirect: opts.redirect });
+    if (failNext) {
+      const status = failNext; failNext = null;
+      return new Response(JSON.stringify({ error: { message: 'nope' } }),
+        { status, headers: { 'content-type': 'application/json' } });
+    }
+    const text = '{"decision":"PASS","focal":"ok"}';
+    if (String(url).includes('anthropic.com')) {
+      return new Response(JSON.stringify({ content: [{ type: 'text', text }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('cohere.com')) {
+      return new Response(JSON.stringify(
+        { message: { content: [{ type: 'text', text }] } }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    if (String(url).includes('generativelanguage')) {
+      return new Response(JSON.stringify(
+        { candidates: [{ content: { parts: [{ text }] } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify(
+      { choices: [{ message: { content: text } }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const env = { OPEN_UI_AGENT: 'publisher-gemini-key',
+    OPEN_UI_AGENT_GLM: 'publisher-glm-key' };
+  let ipN = 0;
+  const post = (body, e = env) => chat({ request: req('/api/chat', {
+    method: 'POST', headers: { origin: base, 'content-type': 'application/json',
+      'cf-connecting-ip': `198.51.100.${++ipN}` },
+    body: JSON.stringify(body) }), env: e });
+  const img = { kind: 'image', mime: 'image/png', name: 's.png',
+    width: 390, height: 844,
+    data_url: 'data:image/png;base64,iVBORw0KGgo=' };
+  try {
+    // Every registry provider: endpoint, auth header, vision model,
+    // image part shape. Gemini/GLM covered above; custom below.
+    for (const p of PROVIDERS) {
+      if (['gemini', 'glm', 'custom'].includes(p.id)) continue;
+      seen.length = 0;
+      const key = `visitor-${p.id}-key-123`;
+      const r = await post({ message: 'Check this UI', attachments: [img],
+        model: `byok:${p.id}`, byok: { [p.id]: key } });
+      const out = await r.text();
+      assert.ok(seen.length >= 1, `${p.id} called`);
+      const first = seen[0];
+      assert.equal(first.url, p.endpoint, `${p.id} endpoint`);
+      assert.equal(first.body.model, p.vision, `${p.id} vision model`);
+      if (p.id === 'anthropic') {
+        assert.equal(first.headers['x-api-key'], key);
+        assert.equal(first.headers['anthropic-version'], '2023-06-01');
+        const imgPart = first.body.messages[0].content
+          .find((c) => c.type === 'image');
+        assert.equal(imgPart.source.media_type, 'image/png');
+        assert.ok(first.body.system.length > 0, 'anthropic system top-level');
+      } else {
+        assert.equal(first.headers.Authorization, `Bearer ${key}`, p.id);
+        const userMsg = first.body.messages.find((m) => m.role === 'user');
+        const imgPart = userMsg.content.find((c) => c.type === 'image_url');
+        assert.ok(imgPart.image_url.url.startsWith('data:image/png;base64,'),
+          `${p.id} image part`);
+      }
+      assert.ok(!out.includes(key), `${p.id} key never echoed`);
+      assert.ok(out.includes(`Using your ${p.label} key`), `${p.id} named`);
+    }
+    // Model override wins over the default.
+    seen.length = 0;
+    let r = await post({ message: 'Is this clear?', model: 'byok:openai',
+      byok: { openai: 'visitor-openai-key-123',
+        models: { openai: 'gpt-4o-mini' } } });
+    await r.text();
+    assert.equal(seen[0].body.model, 'gpt-4o-mini', 'model override used');
+    assert.equal(seen[0].body.max_completion_tokens > 0, true,
+      'OpenAI max_completion_tokens field');
+    assert.equal(seen[0].body.response_format.type, 'json_object');
+    // Auto: visitor provider first, publisher Gemini untouched.
+    seen.length = 0;
+    r = await post({ message: 'Is this clear?',
+      byok: { anthropic: 'visitor-anthropic-key-123' } });
+    await r.text();
+    assert.ok(seen.every((c) => c.url.includes('anthropic.com')),
+      'Auto runs visitor provider, not publisher quota');
+    // Visitor busy: falls back to publisher Gemini, labelled.
+    seen.length = 0;
+    failNext = 429;
+    r = await post({ message: 'Is this clear?',
+      byok: { openai: 'visitor-openai-key-123' } });
+    let out = await r.text();
+    assert.ok(seen[0].url.includes('openai.com'), 'visitor tried first');
+    assert.ok(seen.some((c) => c.url.includes('generativelanguage')),
+      'busy visitor falls back to publisher Gemini');
+    assert.ok(out.includes('OpenAI busy, trying Helium')
+      || out.includes('OpenAI cooling down, trying Gemini')
+      || out.includes('OpenAI quota busy (429)'),
+      'fallback named in thinking');
+    resetProviderLimits();
+    // Wrong visitor key: 401 stops, publisher quota never burned.
+    seen.length = 0;
+    failNext = 401;
+    r = await post({ message: 'Is this clear?',
+      byok: { openai: 'visitor-openai-key-123' } });
+    out = await r.text();
+    assert.equal(seen.length, 1, 'auth failure stops the stage');
+    assert.ok(out.includes('401'), 'auth failure named plainly');
+    assert.ok(!out.includes('visitor-openai-key-123'), 'key not echoed');
+    resetProviderLimits();
+    // Picked provider without its key: plain 503, no model call.
+    seen.length = 0;
+    r = await post({ message: 'Is this clear?', model: 'byok:mistral' });
+    assert.equal(r.status, 503);
+    assert.equal(seen.length, 0);
+    assert.ok((await r.text()).includes('Mistral key is not added'));
+    // Custom endpoint: completed base URL, api-key header, no redirect.
+    seen.length = 0;
+    r = await post({ message: 'Is this clear?', model: 'byok:custom',
+      byok: { custom: 'visitor-custom-key-123',
+        models: { custom: 'my-vision-model' },
+        customEndpoint: 'https://gateway.example.com/v1',
+        customAuth: 'api-key' } });
+    out = await r.text();
+    assert.equal(seen[0].url, 'https://gateway.example.com/v1/chat/completions');
+    assert.equal(seen[0].headers['api-key'], 'visitor-custom-key-123');
+    assert.equal(seen[0].body.model, 'my-vision-model');
+    assert.equal(seen[0].redirect, 'manual', 'custom redirects not followed');
+    assert.ok(!out.includes('visitor-custom-key-123'), 'custom key not echoed');
+    // Custom SSRF attempt: 400 before any fetch.
+    seen.length = 0;
+    r = await post({ message: 'x', byok: { custom: 'visitor-custom-key-123',
+      models: { custom: 'm' }, customEndpoint: 'https://127.0.0.1/v1' } });
+    assert.equal(r.status, 400);
+    assert.equal(seen.length, 0, 'SSRF endpoint never fetched');
+  } finally { globalThis.fetch = rf; resetProviderLimits(); }
+  console.log('byok all-providers tests passed');
+}
+
+// Repair on a visitor provider, and buildRepair keySlots wiring.
+{
+  const { buildRepair } = await import('../functions/_lib/stages.mjs');
+  const { resetProviderLimits } = await import('../functions/api/chat.js');
+  resetProviderLimits();
+  const rf = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, opts = {}) => {
+    seen.push({ url: String(url), headers: opts.headers || {} });
+    const fix = '<main data-viewport="390x844"><style>'
+      + 'body{background:#ffffff;color:#111113}h1{color:#111113}'
+      + 'button{background:#111113;color:#ffffff}</style>'
+      + '<h1>Checkout</h1><button>Pay now</button></main>';
+    return new Response(JSON.stringify({ choices: [{ message: {
+      content: JSON.stringify({ fix_html: fix }) } }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const verdict = { decision: 'FAIL', scope: 'Mobile',
+      scope_note: 'Checked mobile screen only.', focal: 'x',
+      reasoning: 'y', evidence: [], fix_text: 'One primary action.',
+      inventory: { regions: [], unread: [] }, dissection: null };
+    const out = await buildRepair({
+      apiKey: 'publisher-gemini-key', glmKey: null,
+      providers: { keys: { openai: 'visitor-openai-key-123' }, models: {},
+        visitorProviders: ['openai'] },
+      keySlots: { openai: 'openai:byok:test' },
+      verdict, codeText: '', status: () => {}, emit: () => {},
+      env: {}, preferModel: 'byok:openai' });
+    assert.equal(out.repair_status, 'passed', 'visitor repair passes gates');
+    assert.equal(out.repair_model, 'OpenAI');
+    assert.ok(seen.every((c) => c.url.includes('openai.com')),
+      'repair ran only on visitor provider');
+    assert.equal(seen[0].headers.Authorization,
+      'Bearer visitor-openai-key-123');
+  } finally { globalThis.fetch = rf; resetProviderLimits(); }
+  console.log('byok repair tests passed');
 }

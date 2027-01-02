@@ -37,7 +37,15 @@ Portfolio temp copy removed. This Worker is the only Open UI Agent site.
   selective rule packs (deltas only), reflection, frozen eval
 - `tests/` local mocks: learning run, API, routing, scheduled
 
-Models: free Gemini only, paid stays blocked. Stage routing:
+Models: publisher keys are free Gemini plus optional free GLM, paid
+stays blocked on Joe's keys. BYOK: a visitor may add their own key
+for any registry provider (OpenAI, Anthropic, OpenRouter, DeepSeek,
+Qwen, Mistral, xAI, Groq, Together, Fireworks, Moonshot, NVIDIA,
+SiliconFlow, Cohere, Gemini, GLM, or a custom public
+OpenAI-compatible endpoint) in Your API key; it is stored only in
+their browser, sent only with their check to that provider, never
+stored or logged server-side, and Auto runs their provider first.
+Registry and transports: `functions/_lib/providers.mjs`. Stage routing:
 inventory and blind brief start on Flash-Lite (cheap reading, fall
 back up only if busy), synthesis, critique and repair start on
 Helium. A picked model is a ceiling for every stage: no stage uses

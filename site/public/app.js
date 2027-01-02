@@ -59,13 +59,26 @@ const Persistence = {
     } catch {}
   },
   BYOK_KEY: 'open-ui-agent.byok.v1',
-  loadByok() { try { const v = JSON.parse(localStorage.getItem(this.BYOK_KEY) || '{}');
-    return { gemini: typeof v.gemini === 'string' ? v.gemini : '',
-      glm: typeof v.glm === 'string' ? v.glm : '' }; }
-    catch { return { gemini: '', glm: '' }; } },
+  loadByok() {
+    const empty = { keys: {}, models: {}, customEndpoint: '', customAuth: 'bearer' };
+    try {
+      const v = JSON.parse(localStorage.getItem(this.BYOK_KEY) || '{}');
+      if (v && typeof v === 'object' && v.keys && typeof v.keys === 'object') {
+        return { keys: v.keys || {}, models: v.models || {},
+          customEndpoint: v.customEndpoint || '',
+          customAuth: v.customAuth || 'bearer' };
+      }
+      // First BYOK shape was { gemini, glm } only; migrate it.
+      const keys = {};
+      if (typeof v.gemini === 'string' && v.gemini) keys.gemini = v.gemini;
+      if (typeof v.glm === 'string' && v.glm) keys.glm = v.glm;
+      return { ...empty, keys };
+    } catch { return empty; }
+  },
   saveByok(byok) { try {
-    if (byok.gemini || byok.glm) localStorage.setItem(this.BYOK_KEY, JSON.stringify(byok));
-    else localStorage.removeItem(this.BYOK_KEY);
+    if (Object.keys(byok.keys || {}).length) {
+      localStorage.setItem(this.BYOK_KEY, JSON.stringify(byok));
+    } else localStorage.removeItem(this.BYOK_KEY);
   } catch {} },
   JOB_KEY: 'open-ui-agent.job.v1',
   saveJob(job) { try { job ? localStorage.setItem(this.JOB_KEY, JSON.stringify(job)) : localStorage.removeItem(this.JOB_KEY); } catch {} },
@@ -1510,55 +1523,184 @@ Bus.on('export-lessons', async () => {
   a.href = url; a.download = 'open-ui-agent-lessons.json'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 });
-// BYOK: visitor Gemini/GLM keys live in this browser only
+// BYOK: visitor keys for any provider live in this browser only
 // (localStorage), join the request at send time, and are never
-// stored or logged server-side. Empty field = built-in publisher
-// key for that provider.
+// stored or logged server-side. This list mirrors the server
+// registry in functions/_lib/providers.mjs (id, label, default
+// model); the server validates everything again.
+const BYOK_PROVIDERS = [
+  { id: 'gemini', label: 'Gemini', model: '' },
+  { id: 'openai', label: 'OpenAI', model: 'gpt-4o' },
+  { id: 'anthropic', label: 'Anthropic', model: 'claude-sonnet-4-5' },
+  { id: 'openrouter', label: 'OpenRouter', model: 'openai/gpt-4o' },
+  { id: 'deepseek', label: 'DeepSeek', model: 'deepseek-flash' },
+  { id: 'qwen', label: 'Qwen', model: 'qwen3-vl-plus' },
+  { id: 'mistral', label: 'Mistral', model: 'mistral-large-2512' },
+  { id: 'xai', label: 'xAI', model: 'grok-4' },
+  { id: 'glm', label: 'GLM', model: '' },
+  { id: 'groq', label: 'Groq', model: 'meta-llama/llama-4-scout-17b-16e-instruct' },
+  { id: 'together', label: 'Together', model: 'meta-llama/Llama-4-Scout-17B-16E-Instruct' },
+  { id: 'fireworks', label: 'Fireworks', model: 'accounts/fireworks/models/qwen2p5-vl-72b-instruct' },
+  { id: 'moonshot', label: 'Moonshot', model: 'moonshot-v1-32k-vision-preview' },
+  { id: 'nvidia', label: 'NVIDIA', model: 'meta/llama-3.2-90b-vision-instruct' },
+  { id: 'siliconflow', label: 'SiliconFlow', model: 'Qwen/Qwen2.5-VL-72B-Instruct' },
+  { id: 'cohere', label: 'Cohere', model: 'command-a-vision-07-2025' },
+  { id: 'custom', label: 'Custom endpoint', model: '' },
+];
 const Byok = {
   load() { return Persistence.loadByok(); },
+  meta(id) { return BYOK_PROVIDERS.find(p => p.id === id) || BYOK_PROVIDERS[0]; },
+  savedIds() {
+    const { keys } = this.load();
+    return BYOK_PROVIDERS.map(p => p.id).filter(id => keys[id]);
+  },
   payload() {
-    const { gemini, glm } = this.load();
-    const out = {};
-    if (gemini) out.gemini = gemini;
-    if (glm) out.glm = glm;
-    return Object.keys(out).length ? out : null;
+    const { keys, models, customEndpoint, customAuth } = this.load();
+    const out = { ...keys };
+    const pickedModels = {};
+    for (const id of Object.keys(keys)) {
+      if (models[id]) pickedModels[id] = models[id];
+    }
+    if (Object.keys(pickedModels).length) out.models = pickedModels;
+    if (keys.custom) {
+      out.customEndpoint = customEndpoint;
+      out.customAuth = customAuth;
+    }
+    return Object.keys(keys).length ? out : null;
   },
   statusText() {
-    const { gemini, glm } = this.load();
-    if (gemini && glm) return 'Using your Gemini and GLM keys.';
-    if (gemini) return 'Using your Gemini key. GLM uses the built-in key.';
-    if (glm) return 'Using your GLM key. Gemini uses the built-in key.';
-    return 'Using the built-in key. Add yours to run on your own quota.';
+    const labels = this.savedIds().map(id => this.meta(id).label);
+    if (!labels.length) {
+      return 'Using the built-in key. Add yours to run on your own quota.';
+    }
+    return 'Saved in this browser: ' + labels.join(', ') + '.';
   },
-  valid(key) { return !key || (key.length >= 10 && key.length <= 256 && !/\s/.test(key)); },
+  validKey(key) { return key.length >= 10 && key.length <= 256 && !/\s/.test(key); },
+  validModel(model) {
+    return !model || /^[A-Za-z0-9][A-Za-z0-9._\-/:+]{0,119}$/.test(model);
+  },
+  validEndpoint(value) {
+    try {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || url.username || url.password) return false;
+      const host = url.hostname.toLowerCase();
+      if (host === 'localhost' || host.endsWith('.local')
+        || host.endsWith('.internal')) return false;
+      const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\./);
+      if (v4) {
+        const a = Number(v4[1]), b = Number(v4[2]);
+        if (a === 0 || a === 10 || a === 127 || (a === 169 && b === 254)
+          || (a === 172 && b >= 16 && b <= 31)
+          || (a === 192 && b === 168) || a >= 224) return false;
+      }
+      return true;
+    } catch { return false; }
+  },
 };
+function syncByokForm() {
+  const id = $('#byokProvider').value;
+  const saved = Byok.load();
+  $('#byokEndpointWrap').hidden = id !== 'custom';
+  $('#byokKey').value = saved.keys[id] || '';
+  $('#byokModel').value = saved.models[id] || '';
+  $('#byokModel').placeholder = id === 'custom'
+    ? 'Model id your endpoint serves, required'
+    : Byok.meta(id).model
+      ? 'Default: ' + Byok.meta(id).model
+      : 'Default model for this provider';
+  document.querySelector('label[for="byokModel"]').hidden = id === 'gemini';
+  $('#byokModel').hidden = id === 'gemini';
+  if (id === 'custom') {
+    $('#byokEndpoint').value = saved.customEndpoint || '';
+    $('#byokAuth').value = saved.customAuth || 'bearer';
+  }
+  $('#byokStatus').textContent = Byok.statusText();
+  const wrap = $('#byokSaved');
+  wrap.textContent = '';
+  for (const savedId of Byok.savedIds()) {
+    const row = document.createElement('div');
+    row.className = 'byokrow';
+    const name = document.createElement('span');
+    name.textContent = Byok.meta(savedId).label
+      + (saved.models[savedId] ? ' · ' + saved.models[savedId] : '');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'byokremove';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', 'Remove ' + Byok.meta(savedId).label + ' key');
+    remove.addEventListener('click', () => {
+      const next = Byok.load();
+      delete next.keys[savedId];
+      delete next.models[savedId];
+      Persistence.saveByok(next);
+      syncByokForm();
+      refreshModelSelectors();
+    });
+    row.append(name, remove);
+    wrap.appendChild(row);
+  }
+}
 function openByok() {
   setDrawer(false);
-  const { gemini, glm } = Byok.load();
-  $('#byokGemini').value = gemini;
-  $('#byokGlm').value = glm;
-  $('#byokStatus').textContent = Byok.statusText();
+  const select = $('#byokProvider');
+  if (!select.options.length) {
+    for (const p of BYOK_PROVIDERS) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = p.label;
+      select.appendChild(opt);
+    }
+    select.addEventListener('change', syncByokForm);
+  }
+  syncByokForm();
   openAnimated($('#byokModal'));
-  $('#byokGemini').focus({ preventScroll: true });
+  select.focus({ preventScroll: true });
 }
 Bus.on('show-byok', openByok);
 Bus.on('close-byok', () => closeAnimated($('#byokModal')));
 Bus.on('save-byok', () => {
-  const gemini = $('#byokGemini').value.trim();
-  const glm = $('#byokGlm').value.trim();
-  if (!Byok.valid(gemini) || !Byok.valid(glm)) {
-    $('#byokStatus').textContent = 'That key format looks wrong. Paste the full key with no spaces.';
+  const id = $('#byokProvider').value;
+  const key = $('#byokKey').value.trim();
+  const model = $('#byokModel').value.trim();
+  const fail = (text) => { $('#byokStatus').textContent = text; };
+  if (!Byok.validKey(key)) {
+    fail('That key format looks wrong. Paste the full key with no spaces.');
     return;
   }
-  Persistence.saveByok({ gemini, glm });
-  $('#byokStatus').textContent = Byok.statusText();
+  if (!Byok.validModel(model)) {
+    fail('That model id looks wrong. Use the exact id from your provider, or leave it empty for the default.');
+    return;
+  }
+  const next = Byok.load();
+  if (id === 'custom') {
+    const endpoint = $('#byokEndpoint').value.trim();
+    if (!Byok.validEndpoint(endpoint)) {
+      fail('Endpoint must be a public https URL. Localhost and private addresses cannot be reached from the server.');
+      return;
+    }
+    if (!model) {
+      fail('Custom endpoint needs the model id your endpoint serves.');
+      return;
+    }
+    next.customEndpoint = endpoint;
+    next.customAuth = $('#byokAuth').value;
+  }
+  next.keys[id] = key;
+  if (model && id !== 'gemini') next.models[id] = model;
+  else delete next.models[id];
+  Persistence.saveByok(next);
+  syncByokForm();
+  refreshModelSelectors();
   closeAnimated($('#byokModal'));
 });
 Bus.on('remove-byok', () => {
-  Persistence.saveByok({ gemini: '', glm: '' });
-  $('#byokGemini').value = '';
-  $('#byokGlm').value = '';
-  $('#byokStatus').textContent = Byok.statusText();
+  const id = $('#byokProvider').value;
+  const next = Byok.load();
+  delete next.keys[id];
+  delete next.models[id];
+  Persistence.saveByok(next);
+  syncByokForm();
+  refreshModelSelectors();
 });
 $('#byokModal').addEventListener('click', e => { if (e.target.id === 'byokModal') closeAnimated(e.target); });
 
@@ -1575,15 +1717,23 @@ const ModelPref = {
     { id: 'gemini-3.5-flash-lite', label: 'Flash-Lite', note: '' },
     { id: 'glm', label: 'GLM', note: 'Free fallback' },
   ],
+  options() {
+    const visitor = Byok.savedIds()
+      .filter(id => id !== 'gemini' && id !== 'glm')
+      .map(id => ({ id: 'byok:' + id, label: Byok.meta(id).label,
+        note: 'Your key' }));
+    return [...this.OPTIONS, ...visitor];
+  },
   current() {
     try {
       const saved = localStorage.getItem(this.KEY);
-      if (this.OPTIONS.some(o => o.id === saved)) return saved;
+      if (this.options().some(o => o.id === saved)) return saved;
     } catch {}
     return 'auto';
   },
-  meta(id) { return this.OPTIONS.find(o => o.id === id) || this.OPTIONS[0]; },
+  meta(id) { return this.options().find(o => o.id === id) || this.OPTIONS[0]; },
 };
+let refreshModelSelectors = () => {};
 function initModelSelectors() {
   const wraps = [...document.querySelectorAll('.modelwrap')];
   const sync = () => {
@@ -1602,9 +1752,10 @@ function initModelSelectors() {
     closeAnimated(w.querySelector('.modelmenu'), 180);
     w.querySelector('.modelbtn').setAttribute('aria-expanded', 'false');
   });
-  wraps.forEach(w => {
-    const btn = w.querySelector('.modelbtn'), menu = w.querySelector('.modelmenu');
-    ModelPref.OPTIONS.forEach(item => {
+  const buildMenu = (w) => {
+    const menu = w.querySelector('.modelmenu');
+    menu.textContent = '';
+    ModelPref.options().forEach(item => {
       const opt = document.createElement('button');
       opt.type = 'button'; opt.className = 'modelopt';
       opt.setAttribute('role', 'option'); opt.dataset.modelId = item.id;
@@ -1627,6 +1778,10 @@ function initModelSelectors() {
     keyOpt.appendChild(keyName);
     keyOpt.addEventListener('click', () => { closeAll(null); openByok(); });
     menu.appendChild(keyOpt);
+  };
+  wraps.forEach(w => {
+    const btn = w.querySelector('.modelbtn'), menu = w.querySelector('.modelmenu');
+    buildMenu(w);
     btn.addEventListener('click', e => {
       e.stopPropagation();
       const open = menu.hidden || menu.classList.contains('closing');
@@ -1637,6 +1792,7 @@ function initModelSelectors() {
     });
     menu.addEventListener('click', e => e.stopPropagation());
   });
+  refreshModelSelectors = () => { wraps.forEach(buildMenu); sync(); };
   document.addEventListener('click', () => closeAll(null));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') closeAll(null); });
   sync();

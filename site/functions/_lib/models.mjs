@@ -7,6 +7,10 @@
 // secret (ZAI_API_KEY also read),
 // server-side only; without it GLM is never attempted. Free only:
 // glm-4.6v-flash (vision) and glm-4.7-flash (text), never a paid GLM.
+// BYOK providers (2027-01-02): every other major provider runs only
+// on a visitor key; registry and transports live in providers.mjs.
+// The paid block above is about Joe's publisher keys, never about a
+// visitor spending their own quota on their own key.
 import { FREE_THINKING_MODELS, FREE_MODEL_LABEL } from './learning.mjs';
 
 export const REPAIR_HEARTBEAT_MS = 10_000;
@@ -31,6 +35,11 @@ export const MODEL_LABEL = {
 export function resolveModelPreference(value) {
   const id = String(value || '').trim();
   if (id === GLM_PICK) return GLM_PICK;
+  // BYOK provider pick, e.g. 'byok:openai'. The registry check and
+  // key-presence check happen in chat.js against providers.mjs;
+  // here the shape alone is validated so a paid Gemini model id or
+  // arbitrary string can never become a preference.
+  if (/^byok:[a-z0-9-]{2,32}$/.test(id)) return id;
   return FREE_MODELS.includes(id) ? id : null;
 }
 export function modelOrder(preferModel) {
@@ -44,12 +53,27 @@ export function modelOrder(preferModel) {
 // only actually attempted when every Gemini attempt failed busy or
 // quota (429/503); shape/parse failures are ours or the model's
 // output, and a second provider does not fix those.
-export function stageQueue(stageKind, preferModel, startModel, { apiKey, glmKey } = {}) {
+export function stageQueue(stageKind, preferModel, startModel,
+  { apiKey, glmKey, visitorProviders = [] } = {}) {
+  // Visitor-only providers (OpenAI, Anthropic, custom, ...) in
+  // registry order. Auto runs them first: a visitor who added their
+  // own key did so to run on their quota, not the shared one, so
+  // their provider is primary and the publisher Gemini chain plus
+  // GLM tail are the fallback. Picking a provider runs it alone.
+  const visitor = visitorProviders.map((id) => `byok:${id}`);
+  if (String(preferModel || '').startsWith('byok:')) {
+    return visitor.includes(preferModel) ? [preferModel] : [];
+  }
   if (preferModel === GLM_PICK) return glmKey ? [GLM_PICK] : [];
-  if (!apiKey) return glmKey ? [GLM_PICK] : [];
-  const order = stageKind ? stageModelOrder(stageKind, preferModel, startModel)
-    : modelOrder(preferModel);
-  return glmKey ? [...order, GLM_PICK] : order;
+  const geminiOrder = apiKey
+    ? (stageKind ? stageModelOrder(stageKind, preferModel, startModel)
+      : modelOrder(preferModel))
+    : [];
+  if (preferModel && FREE_MODELS.includes(preferModel)) {
+    // Picked Gemini ceiling first, then visitor providers, then GLM.
+    return [...geminiOrder, ...visitor, ...(glmKey ? [GLM_PICK] : [])];
+  }
+  return [...visitor, ...geminiOrder, ...(glmKey ? [GLM_PICK] : [])];
 }
 // Stage routing: reading is cheap, judgement is not. Inventory and
 // blind brief start on Flash-Lite and fall back UP the chain only if
@@ -177,7 +201,9 @@ export function withProviderSlot(provider, fn) {
   return run;
 }
 export function providerForModel(model) {
-  return model === GLM_PICK ? 'glm' : 'gemini';
+  if (model === GLM_PICK) return 'glm';
+  if (String(model).startsWith('byok:')) return String(model).slice(5);
+  return 'gemini';
 }
 // BYOK isolation: a visitor key gets its own pacing/breaker slot, so
 // the publisher key cooling down never blocks a visitor key and a
@@ -265,57 +291,11 @@ async function callGeminiRaw(apiKey, model, parts, systemInstruction, maxOutputT
   return outParts.map((part) => part.text || '').join('').trim();
 }
 
-// GLM transport, OpenAI-compatible chat completions on Z.ai. Same
-// parts shape as Gemini in, plain text out, same error shape
-// ({status, elapsedMs, raw}) so busy/backoff/labels work unchanged.
-// Vision model when an image part is present, text model otherwise.
+// GLM transport lives in providers.mjs with every other
+// OpenAI-compatible provider; glmModelForParts stays for the
+// repair queue label and tests.
 export function glmModelForParts(parts) {
   return (parts || []).some((p) => p?.inlineData) ? GLM_VISION_MODEL : GLM_TEXT_MODEL;
-}
-export function callGlm(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144, slot = 'glm') {
-  return withProviderSlot(slot, () => callGlmRaw(glmKey, model, parts, systemInstruction, maxOutputTokens));
-}
-async function callGlmRaw(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
-  const startedAt = Date.now();
-  const content = (parts || []).map((part) => part?.inlineData
-    ? { type: 'image_url',
-        image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` } }
-    : { type: 'text', text: String(part?.text || '') });
-  let response;
-  try {
-    response = await fetch(GLM_ENDPOINT, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${glmKey}` },
-      // No signal, no artificial cap, same as Gemini attempts.
-      body: JSON.stringify({
-        model,
-        messages: [
-          { role: 'system', content: systemInstruction },
-          { role: 'user', content },
-        ],
-        max_tokens: maxOutputTokens,
-        // Flash models think by default and can spend the whole
-        // token budget before answering; stages want JSON, not prose.
-        thinking: { type: 'disabled' },
-      }),
-    });
-  } catch (err) {
-    throw { status: 504, elapsedMs: Date.now() - startedAt, raw: String(err?.name || err) };
-  }
-  const raw = await response.text();
-  if (!response.ok) throw { status: response.status, elapsedMs: Date.now() - startedAt, raw: raw.slice(0, 400), retryAfterMs: parseRetryAfterMs(response.headers, raw) };
-  let data;
-  try {
-    data = JSON.parse(raw);
-  } catch {
-    throw { status: 502, elapsedMs: Date.now() - startedAt, raw: 'unparseable GLM response' };
-  }
-  const message = data?.choices?.[0]?.message?.content;
-  if (typeof message === 'string') return message.trim();
-  if (Array.isArray(message)) {
-    return message.map((part) => part?.text || '').join('').trim();
-  }
-  return '';
 }
 
 // fix_html is model output rendered in a sandboxed iframe client-side;

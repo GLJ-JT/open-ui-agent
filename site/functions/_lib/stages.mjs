@@ -1,10 +1,12 @@
 // Thinking stages: model reply parsing/coercion, one stage call with
 // model fallback and busy backoff, and the repair build/rescore loop.
-import { MODEL_LABEL, REPAIR_HEARTBEAT_MS, stageModelOrder, stageQueue,
+import { REPAIR_HEARTBEAT_MS, stageQueue,
   GLM_PICK, glmModelForParts,
   BUSY_BACKOFF_BASE_MS, busyBackoffMs, isBusyError, sleep, jitterFraction,
   providerForModel, providerCooldownRemainingMs,
-  stageFailureReason, callGemini, callGlm } from './models.mjs';
+  stageFailureReason, callGemini } from './models.mjs';
+import { PROVIDER_LABEL, labelForModel, callByokProvider,
+  providerModelFor } from './providers.mjs';
 import { assembleRepairPrompt, assembleRescorePrompt,
   dissectionRepairPasses, DISSECTION_MIN_IMPROVEMENT } from './prompts.mjs';
 import { sanitizeFixHtml, normalizeRepairHtml, checkFixContrast, sanitizeInventory,
@@ -260,17 +262,44 @@ export function buildInterim(inventory, meta = {}) {
   return { label: 'Early read', interim: true, scope, focal: focal.slice(0, 240),
     evidence, note: 'Interim only. Final verdict replaces this.' };
 }
+// One attempt on one queue item. Gemini model ids use the native
+// transport; 'glm' and 'byok:<provider>' go through the provider
+// registry (visitor key, or publisher GLM key for the GLM tail).
+// Returns the exact model id that answered for the verdict record.
+async function callQueueModel(model, { apiKey, glmKey, providers, parts,
+  system, maxTokens, slot }) {
+  const prov = providerForModel(model);
+  if (prov === 'gemini') {
+    const text = await callGemini(apiKey, model, parts, system, maxTokens, slot);
+    return { text, model };
+  }
+  const key = prov === 'glm' ? glmKey : providers?.keys?.[prov];
+  return callByokProvider(prov, key, providers?.models?.[prov], parts,
+    system, maxTokens, slot,
+    { customEndpoint: providers?.customEndpoint,
+      customAuth: providers?.customAuth });
+}
+function actualModelFor(model, parts, providers) {
+  const prov = providerForModel(model);
+  if (prov === 'gemini') return model;
+  if (prov === 'glm') return glmModelForParts(parts);
+  return providerModelFor(prov, parts, providers?.models?.[prov]);
+}
+
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
-export async function callStage({apiKey,glmKey=null,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null,stageKind=null,startModel=null,backoffBaseMs=BUSY_BACKOFF_BASE_MS,keySlots=null}) {
+export async function callStage({apiKey,glmKey=null,providers=null,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null,stageKind=null,startModel=null,backoffBaseMs=BUSY_BACKOFF_BASE_MS,keySlots=null}) {
   const slotFor = (model) => keySlots?.[providerForModel(model)] || providerForModel(model);
-  const order = stageQueue(stageKind, preferModel, startModel, { apiKey, glmKey });
+  const order = stageQueue(stageKind, preferModel, startModel,
+    { apiKey, glmKey, visitorProviders: providers?.visitorProviders || [] });
   if (!order.length) {
     throw Object.assign(new Error(preferModel === GLM_PICK
       ? 'GLM is not configured on this Worker (OPEN_UI_AGENT_GLM secret missing)'
-      : 'No model provider is configured on this Worker'),
-      { status: 503, stageLabel: label, modelLabel: MODEL_LABEL[preferModel] || 'Free model' });
+      : String(preferModel || '').startsWith('byok:')
+        ? `${labelForModel(preferModel)} key is not added. Add it in Your API key, or pick Auto.`
+        : 'No model provider is configured on this Worker'),
+      { status: 503, stageLabel: label, modelLabel: labelForModel(preferModel) });
   }
   // No time cap: each attempt runs until Gemini returns or errors.
   // Multi-model chain: one attempt per model, fallback on failure.
@@ -291,7 +320,6 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
   // provider's models leave the queue together with ONE status line.
   // Every provider cooling: wait the shortest cooldown out ONCE,
   // try that provider once, then stop. No second wait, no loop.
-  const PROVIDER_LABEL = { gemini: 'Gemini', glm: 'GLM' };
   let waitedOnce = false;
   {
     const providers = [...new Set(queue.map(providerForModel))];
@@ -315,7 +343,7 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
       const [prov, ms] = [...cooling].sort((a, b) => a[1] - b[1])[0];
       status('judging',
         providers.length > 1
-          ? `Both providers busy, waiting ${Math.ceil(ms / 1000)}s`
+          ? `All providers busy, waiting ${Math.ceil(ms / 1000)}s`
           : `Waiting ${Math.ceil(ms / 1000)}s, ${PROVIDER_LABEL[prov]} cooling down`,
         'One wait, one try, then stop. Not hammering free quota');
       await sleep(ms + Math.round(ms * jitterFraction()));
@@ -363,41 +391,41 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
       await sleep(cooldownMs + Math.round(cooldownMs * jitterFraction()));
       queue.splice(i + 1);
     }
-    const actualModel = model === GLM_PICK ? glmModelForParts(parts) : model;
+    const actualModel = actualModelFor(model, parts, providers);
     let busyRetries=0, shapeRetries=0;
     for(;;){
       totalAttempts++;
       const attemptStartedAt=Date.now();
       try{
         const retrying = totalAttempts > 1;
-        status('judging', retrying?`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`:`${label} with ${MODEL_LABEL[model]}`,
+        status('judging', retrying?`Retrying ${label.toLowerCase()} with ${labelForModel(model)}`:`${label} with ${labelForModel(model)}`,
           !retrying?'Separate thinking session'
             :`${prevFailure.detail.replace(', next model only','')}, attempt ${totalAttempts}`);
         const sys = shapeRetries
           ? system + '\nPrevious reply had the wrong shape. Return ONLY the exact JSON shape requested, no prose.'
           : system;
-        const text=model === GLM_PICK
-          ? await callGlm(glmKey,actualModel,parts,sys,maxTokens,slotFor(model))
-          : await callGemini(apiKey,model,parts,sys,maxTokens,slotFor(model));
+        const { text } = await callQueueModel(model,
+          { apiKey, glmKey, providers, parts, system: sys, maxTokens,
+            slot: slotFor(model) });
         let json;
         try { json=parseModelJson(text); }
         catch (parseErr) { throw Object.assign(parseErr,{parse:true,elapsedMs:Date.now()-attemptStartedAt}); }
         if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt}); }
         else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt});
-        return {json,model:actualModel};
+        return {json,model:actualModel,label:labelForModel(model)};
       }catch(err){ lastErr=err;
-        err.stageLabel=label; err.modelLabel=MODEL_LABEL[model];
+        err.stageLabel=label; err.modelLabel=labelForModel(model);
         err.attempts=totalAttempts;
-        if (model !== GLM_PICK && !isBusyError(err)) geminiBusyOnly=false;
-        prevFailure=stageFailureReason(err,MODEL_LABEL[model]);
+        if (providerForModel(model) === 'gemini' && !isBusyError(err)) geminiBusyOnly=false;
+        prevFailure=stageFailureReason(err,labelForModel(model));
         const code=err?.status||0;
-        if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED|invalid api key|unauthorized/i.test(String(err?.raw||''))) throw err;
+        if(code===401||((code===400||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED|invalid api key|unauthorized|authentication/i.test(String(err?.raw||'')))) throw err;
         // Same-model retry, chosen-ceiling single model only.
         if (singleModel && isBusyError(err) && busyRetries < 2) {
           busyRetries++;
           const waitMs = busyBackoffMs(busyRetries - 1, backoffBaseMs, jitterFraction());
           if (waitMs > 0) {
-            status('judging', `Waiting ${Math.max(1,Math.round(waitMs / 1000))}s, ${MODEL_LABEL[model]} busy`,
+            status('judging', `Waiting ${Math.max(1,Math.round(waitMs / 1000))}s, ${labelForModel(model)} busy`,
               `${prevFailure.detail.replace(', next model only','')}, retrying same model`);
             await sleep(waitMs);
           }
@@ -422,9 +450,12 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
       if (providerCooldownRemainingMs(keySlots?.[prov] || prov) > 0 && restOther.length) {
         // Still cooling and another provider queued: rest of the
         // cooling provider leaves together, one status line.
-        if (restOther[0] === GLM_PICK && geminiBusyOnly) {
-          status('judging', 'Gemini busy, trying GLM',
-            'Second provider, free GLM Flash, no fake verdict');
+        if (restOther.length && (restOther[0] !== GLM_PICK || geminiBusyOnly)) {
+          status('judging',
+            `${PROVIDER_LABEL[prov]} busy, trying ${PROVIDER_LABEL[providerForModel(restOther[0])]}`,
+            restOther[0] === GLM_PICK
+              ? 'Second provider, free GLM Flash, no fake verdict'
+              : 'Next provider, no fake verdict');
         }
         queue.splice(i + 1, queue.length - i - 1, ...restOther);
       } else if (i < queue.length - 1 && backoffBaseMs > 0
@@ -432,12 +463,16 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
         // Cooldown already over (transient busy): chain fallback
         // with backoff, exact failure named on the retry line.
         const waitMs = busyBackoffMs(i, backoffBaseMs, jitterFraction());
-        status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[queue[i]]} busy`,
+        status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${labelForModel(queue[i])} busy`,
           'Backing off before the next model, not hammering free quota');
         await sleep(waitMs);
-      } else if (queue[i + 1] === GLM_PICK && geminiBusyOnly) {
-        status('judging', 'Gemini busy, trying GLM',
-          'Second provider, free GLM Flash, no fake verdict');
+      } else if (queue[i + 1] && (queue[i + 1] !== GLM_PICK || geminiBusyOnly)
+          && providerForModel(queue[i + 1]) !== prov) {
+        status('judging',
+          `${PROVIDER_LABEL[prov]} busy, trying ${PROVIDER_LABEL[providerForModel(queue[i + 1])]}`,
+          queue[i + 1] === GLM_PICK
+            ? 'Second provider, free GLM Flash, no fake verdict'
+            : 'Next provider, no fake verdict');
       }
     }
   }
@@ -450,16 +485,20 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
 // reports elapsed time, user stop aborts. The After must pass the
 // critique it answers before Approve exists. If it cannot, no fake
 // simplified After is shown.
-export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, status, emit, env, preferModel = null, ctx = null, promotedLessons = [] }) {
+export async function buildRepair({ apiKey, glmKey = null, providers = null, keySlots = null, verdict, codeText, status, emit, env, preferModel = null, ctx = null, promotedLessons = [] }) {
+  const slotFor = (model) => keySlots?.[providerForModel(model)] || providerForModel(model);
   const heartbeatMs = REPAIR_HEARTBEAT_MS;
   const startedAt = Date.now();
-  let repairOrder = stageQueue('repair', preferModel, null, { apiKey, glmKey });
+  let repairOrder = stageQueue('repair', preferModel, null,
+    { apiKey, glmKey, visitorProviders: providers?.visitorProviders || [] });
   if (!repairOrder.length) {
     verdict.fix_html = '';
     verdict.repair_status = 'failed';
     verdict.repair_failures = [preferModel === GLM_PICK
       ? 'GLM is not configured on this Worker (OPEN_UI_AGENT_GLM secret missing)'
-      : 'No model provider is configured on this Worker'];
+      : String(preferModel || '').startsWith('byok:')
+        ? `${labelForModel(preferModel)} key is not added. Add it in Your API key, or pick Auto.`
+        : 'No model provider is configured on this Worker'];
     status('checking', 'Repair failed its own check',
       'No repair shown for approval. Try repair again.');
     return verdict;
@@ -469,14 +508,14 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
     try {
       emit({
         type: 'heartbeat', stage: 'repair',
-        label: `Building repair with ${MODEL_LABEL[currentRepairModel]}`, 
+        label: `Building repair with ${labelForModel(currentRepairModel)}`, 
         detail: `${Math.round((Date.now() - startedAt) / 1000)}s elapsed`,
         elapsed_s: Math.round((Date.now() - startedAt) / 1000),
       });
     } catch { /* stream closed */ }
   }, heartbeatMs);
   try {
-    status('preparing', `Building repair with ${MODEL_LABEL[repairOrder[0]]}`,
+    status('preparing', `Building repair with ${labelForModel(repairOrder[0])}`,
       'Same layout and content, only the failing parts change.');
     verdict.viewport = sanitizeViewport(verdict.viewport, verdict.scope);
     const repairCtx = ctx || classifyScreenContext({
@@ -516,7 +555,6 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
       let prevRepairFailure = null;
       let geminiBusyOnly = true;
       let repairWaitedOnce = false;
-      const PROVIDER_LABEL = { gemini: 'Gemini', glm: 'GLM' };
       for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
         const model = repairOrder[modelIndex];
         // GLM tail only after a busy/quota Gemini chain, same gate
@@ -552,26 +590,25 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
         currentRepairModel = model;
         if (attempt > 0 || model !== repairOrder[0]) {
           status('preparing',
-            attempt > 0 ? `Rebuilding repair with ${MODEL_LABEL[model]}` : `Building repair with ${MODEL_LABEL[model]}`,
+            attempt > 0 ? `Rebuilding repair with ${labelForModel(model)}` : `Building repair with ${labelForModel(model)}`,
             attempt > 0 ? 'Fixing the exact failures'
               : `${prevRepairFailure ? prevRepairFailure.detail.replace(', next model only', '') : 'Previous model failed'}.`);
         }
         try {
           const repairAttemptStartedAt = Date.now();
-          const text = model === GLM_PICK
-            ? await callGlm(glmKey, glmModelForParts([{ text: prompt }]),
-                [{ text: prompt }], repairSystem, 6144, slotFor(model))
-            : await callGemini(apiKey, model, [{ text: prompt }], repairSystem, 6144, slotFor(model));
+          const { text } = await callQueueModel(model,
+            { apiKey, glmKey, providers, parts: [{ text: prompt }],
+              system: repairSystem, maxTokens: 6144, slot: slotFor(model) });
           let parsed;
           try { parsed = parseModelJson(text); }
           catch (parseErr) { throw Object.assign(parseErr, { parse: true, elapsedMs: Date.now() - repairAttemptStartedAt }); }
           candidate = normalizeRepairHtml(sanitizeFixHtml(parsed.fix_html), repairCtx);
           if (!candidate) throw Object.assign(new Error('repair shape invalid: no fix_html'), { shape: true, elapsedMs: Date.now() - repairAttemptStartedAt });
-          verdict.repair_model = MODEL_LABEL[model]; break;
+          verdict.repair_model = labelForModel(model); break;
         } catch (err) {
-          if (model !== GLM_PICK && !isBusyError(err)) geminiBusyOnly = false;
-          prevRepairFailure = stageFailureReason(err, MODEL_LABEL[model]);
-          if (stageFailureReason(err, MODEL_LABEL[model]).kind === 'timeout') timedOut = true;
+          if (providerForModel(model) === 'gemini' && !isBusyError(err)) geminiBusyOnly = false;
+          prevRepairFailure = stageFailureReason(err, labelForModel(model));
+          if (stageFailureReason(err, labelForModel(model)).kind === 'timeout') timedOut = true;
           console.warn(`[OpenUIAgent] repair ${model} failed:`,
             String(err?.status || err).slice(0, 120));
           // Busy trips the provider breaker: rest of that
@@ -582,16 +619,19 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
             const restOther = repairOrder.slice(modelIndex + 1)
               .filter((m) => providerForModel(m) !== prov);
             if (providerCooldownRemainingMs(keySlots?.[prov] || prov) > 0 && restOther.length) {
-              if (restOther[0] === GLM_PICK && geminiBusyOnly) {
-                status('preparing', 'Gemini busy, trying GLM',
-                  'Second provider, free GLM Flash, no fake verdict');
+              if (restOther.length && (restOther[0] !== GLM_PICK || geminiBusyOnly)) {
+                status('preparing',
+                  `${PROVIDER_LABEL[prov]} busy, trying ${PROVIDER_LABEL[providerForModel(restOther[0])]}`,
+                  restOther[0] === GLM_PICK
+                    ? 'Second provider, free GLM Flash, no fake verdict'
+                    : 'Next provider, no fake verdict');
               }
               repairOrder.splice(modelIndex + 1,
                 repairOrder.length - modelIndex - 1, ...restOther);
             } else if (modelIndex < repairOrder.length - 1
                 && repairOrder[modelIndex + 1] !== GLM_PICK) {
               const waitMs = busyBackoffMs(modelIndex, BUSY_BACKOFF_BASE_MS, jitterFraction());
-              status('preparing', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
+              status('preparing', `Waiting ${Math.round(waitMs / 1000)}s, ${labelForModel(model)} busy`,
                 'Backing off before the next model, not hammering free quota');
               await sleep(waitMs);
             }
@@ -613,7 +653,7 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
         try {
           const before=verdict.dissection.score?.total;
           const rubric=(verdict.dissection.score?.breakdown||[]).map((x)=>({part:x.part,max:x.max}));
-          const rs = await callStage({apiKey,glmKey,keySlots,status,label:'Rescoring repair',
+          const rs = await callStage({apiKey,glmKey,providers,keySlots,status,label:'Rescoring repair',
             parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nFrame ${vp.width}x${vp.height} aspect ${vp.aspect}, submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}. Deterministic criticals already found: ${JSON.stringify(detCriticals)}\nCompleteness checklist:\n${inventoryChecklist(verdict.inventory).join('\n')}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
             system:assembleRescorePrompt(repairCtx),maxTokens:900,
             preferModel, stageKind:'synthesis',
@@ -628,7 +668,7 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
           verdict.dissection.repair_breakdown=afterBreakdown;
           verdict.dissection.critical_issues=critical;
           verdict.dissection.repair_iterations=attempt+1;
-          if(verdict.dissection.score_standard) verdict.dissection.score_standard.rescore_model=MODEL_LABEL[rs.model];
+          if(verdict.dissection.score_standard) verdict.dissection.score_standard.rescore_model=rs.label || labelForModel(rs.model);
           if(rs.json.human_input) verdict.dissection.human_input=clip(rs.json.human_input,300);
           const passes=dissectionRepairPasses(before,score,critical);
           const delta=Number.isFinite(before)?score-before:null;

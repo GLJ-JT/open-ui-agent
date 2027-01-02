@@ -53,13 +53,23 @@ Your file is sent to run the check. You approve any repair before it is sent.</p
 <div class="modaloverlay" id="byokModal" hidden>
 <div class="modalsheet" role="dialog" aria-modal="true" aria-labelledby="byokTitle">
 <div class="modalhead"><div class="focal" id="byokTitle">Your API key</div><button type="button" class="modalclose" data-action="close-byok" aria-label="Close API key settings">×</button></div>
-<p class="body">Use your own free Gemini or GLM key and checks run on your quota, not the shared one. Your key is stored only in this browser, sent only with your check, and never stored or logged on the server. Leave a field empty to use the built-in key for that provider.</p>
-<label class="keylabel" for="byokGemini">Gemini API key</label>
-<input class="keyinput" id="byokGemini" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Gemini key">
-<label class="keylabel" for="byokGlm">GLM API key</label>
-<input class="keyinput" id="byokGlm" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your GLM key">
+<p class="body">Add a key from any provider and checks run on your quota, not the shared one. Your key is stored only in this browser, sent only with your check to that provider, and never stored or logged on the server. With no key added, the built-in key runs the check.</p>
+<label class="keylabel" for="byokProvider">Provider</label>
+<select class="keyinput" id="byokProvider"></select>
+<div id="byokEndpointWrap" hidden>
+<label class="keylabel" for="byokEndpoint">Endpoint URL</label>
+<input class="keyinput" id="byokEndpoint" type="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://your-host.example/v1">
+<p class="body keyhint">Any public OpenAI-compatible API: Azure OpenAI, hosted vLLM or Ollama, another gateway. A base URL ending in /v1 is completed for you. Localhost cannot be reached from the server.</p>
+<label class="keylabel" for="byokAuth">Key header</label>
+<select class="keyinput" id="byokAuth"><option value="bearer">Bearer token</option><option value="api-key">api-key header, for Azure</option><option value="x-api-key">x-api-key header</option></select>
+</div>
+<label class="keylabel" for="byokKey">API key</label>
+<input class="keyinput" id="byokKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your key">
+<label class="keylabel" for="byokModel">Model, optional</label>
+<input class="keyinput" id="byokModel" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="">
 <p class="body" id="byokStatus" role="status"></p>
+<div id="byokSaved" aria-label="Saved keys"></div>
 <div class="actions"><button class="primary" data-action="save-byok">Save key</button>
-<button class="ghost" data-action="remove-byok">Remove key</button></div>
+<button class="ghost" data-action="remove-byok">Remove selected</button></div>
 </div></div>
 <script src="/app.js"></script></body></html>

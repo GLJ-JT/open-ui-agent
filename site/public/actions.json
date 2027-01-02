@@ -30,16 +30,132 @@
           },
           "byok": {
             "type": "object",
-            "description": "Optional visitor Gemini/GLM key, used for this request only, never stored or logged. Absent provider falls back to the publisher key.",
+            "description": "Optional visitor API key for any supported provider, used for this request only, never stored or logged. Supported keys: gemini, openai, anthropic, openrouter, deepseek, qwen, mistral, xai, glm, groq, together, fireworks, moonshot, nvidia, siliconflow, cohere, custom. Optional models object overrides the default model per provider. custom requires customEndpoint (public https OpenAI-compatible URL) and models.custom. Absent Gemini/GLM falls back to the publisher key; a visitor provider runs first in Auto.",
             "properties": {
               "gemini": {
                 "type": "string"
               },
+              "openai": {
+                "type": "string"
+              },
+              "anthropic": {
+                "type": "string"
+              },
+              "openrouter": {
+                "type": "string"
+              },
+              "deepseek": {
+                "type": "string"
+              },
+              "qwen": {
+                "type": "string"
+              },
+              "mistral": {
+                "type": "string"
+              },
+              "xai": {
+                "type": "string"
+              },
               "glm": {
                 "type": "string"
+              },
+              "groq": {
+                "type": "string"
+              },
+              "together": {
+                "type": "string"
+              },
+              "fireworks": {
+                "type": "string"
+              },
+              "moonshot": {
+                "type": "string"
+              },
+              "nvidia": {
+                "type": "string"
+              },
+              "siliconflow": {
+                "type": "string"
+              },
+              "cohere": {
+                "type": "string"
+              },
+              "custom": {
+                "type": "string"
+              },
+              "models": {
+                "type": "object",
+                "description": "Optional model id override per provider.",
+                "properties": {
+                  "openai": {
+                    "type": "string"
+                  },
+                  "anthropic": {
+                    "type": "string"
+                  },
+                  "openrouter": {
+                    "type": "string"
+                  },
+                  "deepseek": {
+                    "type": "string"
+                  },
+                  "qwen": {
+                    "type": "string"
+                  },
+                  "mistral": {
+                    "type": "string"
+                  },
+                  "xai": {
+                    "type": "string"
+                  },
+                  "glm": {
+                    "type": "string"
+                  },
+                  "groq": {
+                    "type": "string"
+                  },
+                  "together": {
+                    "type": "string"
+                  },
+                  "fireworks": {
+                    "type": "string"
+                  },
+                  "moonshot": {
+                    "type": "string"
+                  },
+                  "nvidia": {
+                    "type": "string"
+                  },
+                  "siliconflow": {
+                    "type": "string"
+                  },
+                  "cohere": {
+                    "type": "string"
+                  },
+                  "custom": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "customEndpoint": {
+                "type": "string",
+                "description": "Public https OpenAI-compatible endpoint for the custom provider."
+              },
+              "customAuth": {
+                "type": "string",
+                "enum": [
+                  "bearer",
+                  "api-key",
+                  "x-api-key"
+                ]
               }
             },
             "additionalProperties": false
+          },
+          "model": {
+            "type": "string",
+            "description": "Optional model preference: auto, a Gemini model id, glm, or byok:<provider> to run only on that visitor key."
           }
         },
         "additionalProperties": false
