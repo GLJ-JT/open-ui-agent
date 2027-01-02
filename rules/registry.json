@@ -1,6 +1,6 @@
 {
   "schema": "joe-ui.registry.v1",
-  "version": "1.9.0",
+  "version": "1.10.0",
   "origin": {
     "intention": "rules/joe-ui-standard.md",
     "tokens": "rules/tokens.json",
@@ -104,6 +104,13 @@
       "appliesWhen": "ctx.scope is Mobile or Tablet",
       "rules": [
         9
+      ]
+    },
+    "font": {
+      "appliesWhen": "always",
+      "rules": [
+        5,
+        26
       ]
     }
   },
@@ -1170,6 +1177,186 @@
       },
       "tests": [
         "gate-grid"
+      ]
+    },
+    {
+      "id": "joe-26",
+      "number": 26,
+      "title": "Rendered craft pass, font verified",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 26
+      },
+      "tokens": [
+        "craft.renderedPass",
+        "type.fontLoading"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "workbench"
+      ],
+      "gate": {
+        "id": "font",
+        "appliesWhen": "font"
+      },
+      "tests": [
+        "gate-font",
+        "craft-rendered"
+      ]
+    },
+    {
+      "id": "joe-27",
+      "number": 27,
+      "title": "Optical type craft",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 27
+      },
+      "tokens": [
+        "craft.type",
+        "type.workbench"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "workbench"
+      ],
+      "gate": null,
+      "tests": [
+        "craft-type"
+      ]
+    },
+    {
+      "id": "joe-28",
+      "number": 28,
+      "title": "Rhythm and whitespace craft",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 28
+      },
+      "tokens": [
+        "craft.rhythm",
+        "grid.spacingBands"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "workbench"
+      ],
+      "gate": {
+        "id": "grid",
+        "appliesWhen": "grid"
+      },
+      "tests": [
+        "gate-grid",
+        "craft-rhythm"
+      ]
+    },
+    {
+      "id": "joe-29",
+      "number": 29,
+      "title": "Brand and surface craft budget",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 29
+      },
+      "tokens": [
+        "craft.brandBudget",
+        "craft.states",
+        "color.accentArea"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": null,
+      "tests": [
+        "craft-brand"
       ]
     }
   ]

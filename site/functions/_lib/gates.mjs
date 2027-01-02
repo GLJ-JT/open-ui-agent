@@ -623,7 +623,18 @@ export const GATE_REGISTRY = [
   { id: 'dvh', rules: [9], run: ({ src }) =>
     /dvh\b/.test(src)
       ? ['Layout shift: dvh-sized element in mobile repair. Freeze heights in px, no dvh.'] : [] },
-  { id: 'grid', rules: [7, 21, 25], run: ({ src }) => checkGridAlignment(src) },
+  { id: 'font', rules: [5, 26], run: ({ src }) => {
+    const out = [];
+    if (!/font-family\s*:[^;}]*Plus Jakarta Sans/i.test(src))
+      out.push('Font: repair does not declare Plus Jakarta Sans. Jakarta only (rule 5), verified loaded before any craft claim (rule 26).');
+    if (/font-family\s*:[^;}]*(-apple-system|BlinkMacSystemFont|Segoe UI|Roboto)/i.test(src)
+        && !/font-family\s*:[^;}]*Plus Jakarta Sans/i.test(src))
+      out.push('Font: system stack presented as the design font. Embed or self-host Jakarta; fallback letterforms are not the design.');
+    if (/@font-face[^}]*url\(\s*["']?https?:/i.test(src))
+      out.push('Font: remote @font-face. Self-host or embed the woff2 so screenshots and preview cannot silently fall back.');
+    return out;
+  } },
+  { id: 'grid', rules: [7, 21, 25, 28], run: ({ src }) => checkGridAlignment(src) },
   // Contrast is registered for routing completeness; buildRepair runs
   // it separately because it returns readable pairs, not just failures.
   { id: 'contrast', rules: [8], separate: true, run: ({ src }) => checkFixContrast(src).failures },

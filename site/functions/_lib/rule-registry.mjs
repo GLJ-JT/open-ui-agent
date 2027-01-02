@@ -77,6 +77,7 @@ export function gateApplies(gateId, ctx) {
     case 'dirty-shadow':
     case 'dead-primary':
     case 'interaction':
+    case 'font':
       return true;
     case 'grid':
       return ctx?.scope !== 'Unknown';

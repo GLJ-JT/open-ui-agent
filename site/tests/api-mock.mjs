@@ -231,7 +231,7 @@ const dashVerdict = { scope:'Desktop', dissection:{},
       {name:'Revenue table',purpose:'table',items:['Region','Revenue','Growth','North 4.2M']}]}};
 assert.ok(inventoryChecklist(dashVerdict.inventory).join('\n').includes('Quarterly Rev Growth'));
 const goodRepair = `<!doctype html><html><head><style>
-  .app{width:1440px;min-height:810px}button:hover{background:#eee}button:focus-visible{outline:2px solid #111}td{text-align:right}
+  body{font-family:"Plus Jakarta Sans",system-ui,sans-serif}.app{width:1440px;min-height:810px}button:hover{background:#eee}button:focus-visible{outline:2px solid #111}td{text-align:right}
   </style></head><body><main class="app" data-viewport="1440x810">
   <header><h1>Sales Analysis Dashboard</h1>
   <div class="filter"><button aria-pressed="true">Filter by year 2011-2016</button><button>2017</button></div></header>
@@ -555,9 +555,9 @@ console.log('server job tests passed');
     GATE_REGISTRY } = await import('../functions/api/chat.js');
   const { selectRulePacks, RULE_PACKS } = await import('../functions/_lib/rule-packs.mjs');
   const { EVAL_CASES } = await import('../functions/_lib/eval-cases.mjs');
-  // Registry covers all 25 rules, each with tokens, blocks, tests.
+  // Registry covers all 29 rules, each with tokens, blocks, tests.
   const RULE_REGISTRY = JSON.parse(readFileSync(['../../rules/registry.json','../../open-ui-agent-origin/rules/registry.json'].map((f)=>new URL(f, import.meta.url)).find((u)=>{try{readFileSync(u);return true}catch{return false}}), 'utf8')).rules;
-  assert.equal(RULE_REGISTRY.length, 25);
+  assert.equal(RULE_REGISTRY.length, 29);
   for (const r of RULE_REGISTRY) {
     assert.ok(r.tokens.length && r.promptBlocks.length && r.tests.length, r.id);
     if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate.id || r.gate], r.id);
@@ -631,6 +631,34 @@ console.log('server job tests passed');
   }
 }
 console.log('rule registry trigger/gate/eval tests passed');
+// Craft rules 26-29 + font gate (2027-01-02): Jakarta must be
+// declared and embedded/self-hosted, craft judged on the render.
+{
+  const { assembleCritiquePrompt: acp } = await import('../functions/api/chat.js');
+  const landingCtx = { scope:'Desktop', isDashboard:false, screenType:'landing',
+    hasForm:false, hasMotion:false, hasInventory:true };
+  const prompt = acp(landingCtx);
+  for (const s of ['Rule 26 Rendered craft pass','Rule 27 Optical type craft',
+      'Rule 28 Rhythm and whitespace craft','Rule 29 Brand and surface craft budget',
+      'document.fonts.check alone is not proof'])
+    assert.ok(prompt.includes(s), s);
+  const noFont = '<main data-viewport="1440x900"><style>body{font-family:-apple-system,sans-serif}</style><h1>Hi</h1></main>';
+  const lv = { scope:'Desktop', viewport:{width:1440,height:900},
+    inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0} };
+  assert.ok(checkRepairDeterministic(noFont, lv, landingCtx).join('\n').includes('Font:'),
+    'font gate fires on system stack');
+  const remoteFont = '<main data-viewport="1440x900"><style>@font-face{font-family:"Plus Jakarta Sans";src:url(https://example.com/j.woff2)}body{font-family:"Plus Jakarta Sans"}</style></main>';
+  assert.ok(checkRepairDeterministic(remoteFont, lv, landingCtx).join('\n').includes('remote @font-face'),
+    'font gate fires on remote font');
+  const embedded = '<main data-viewport="1440x900"><style>body{font-family:"Plus Jakarta Sans",system-ui,sans-serif}</style></main>';
+  assert.ok(!checkRepairDeterministic(embedded, lv, landingCtx).join('\n').includes('Font:'),
+    'font gate passes declared Jakarta');
+  const css = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
+  assert.ok(css.includes('data:font/woff2;base64,'), 'site Jakarta embedded');
+  assert.ok(!css.includes('joetao.me/assets/brand/fonts'), 'no remote Jakarta');
+}
+console.log('craft rules 26-29 and font gate tests passed');
+
 
 // Background interrupted fix: heartbeat, direct default, stage cache, 429 jump.
 {

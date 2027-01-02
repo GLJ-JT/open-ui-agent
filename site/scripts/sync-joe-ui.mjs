@@ -80,7 +80,7 @@ for (const rule of registry.rules) {
     throw new Error(`registry rule ${rule.number} unknown gate ${rule.gate.id}`);
   if (!rule.tests?.length) throw new Error(`registry rule ${rule.number} has no tests`);
 }
-for (let n = 1; n <= 25; n++) {
+for (let n = 1; n <= Math.max(...seen); n++) {
   if (!seen.has(n)) throw new Error(`registry missing rule ${n}`);
 }
 // Form block is thin in numbered rules; add token-backed form lines.
