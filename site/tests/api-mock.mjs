@@ -1097,7 +1097,12 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appCss.includes('.actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin-top:20px}'), 'desktop actions equal-width grid');
   assert.ok(appCss.includes('.actions>*{width:100%;min-width:0;white-space:nowrap}'), 'action buttons fill equal columns');
   assert.ok(!appCss.includes('.primary{flex:1;min-width:160px'), 'primary does not stretch past ghosts');
-  assert.ok(appCss.includes('.actions .ghost{flex:1 1 0}'), 'mobile ghosts equal width under full-width primary');
+  assert.ok(appCss.includes('.actions .ghost{flex:1 1 0;border-radius:20px}'), 'mobile ghosts equal width under full-width primary');
+  // Secondary actions stay visible but subtle: thin outline, white fill,
+  // solid primary keeps the one focal action.
+  assert.ok(appCss.includes('.actions .ghost{border:1px solid #d9d9de;background:#fff;color:#3a3a40}'), 'secondary thin outline visible');
+  assert.ok(appCss.includes('.actions .ghost:hover{border-color:#c7c7ce;background:#f2f2f5;color:#111113}'), 'secondary hover stays subtle');
+  assert.ok(appCss.includes('.primary{height:44px;border:0;border-radius:999px;background:#111113;color:#fff'), 'primary solid');
   assert.ok(!appCss.includes('margin-left:-12px'), 'no off-grid ghost indent');
   assert.ok(!/\.(verdictword|focal|proof b|dsec h3)\{[^}]*font-weight:700/.test(appCss), 'no 700 in verdict type');
   console.log('verdict format validation tests passed');
