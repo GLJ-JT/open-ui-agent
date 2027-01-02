@@ -886,7 +886,7 @@ const Controller = {
         if (run && run.controller.signal.aborted) break;
         if (ev.type === 'job') {
           if (run) run.jobId = ev.id;
-          const rest = Store.state.history.filter(h => h.jobId !== ev.id);
+          const rest = Store.state.history.filter(h => h.decision !== 'RUNNING');
           const history = [{ name: ev.name || 'Check', decision: 'RUNNING', at: Date.now(), jobId: ev.id }, ...rest];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
@@ -935,13 +935,33 @@ const Controller = {
       }
     }
   },
+  // One active resume per page load (2027-01-02: leaving and
+  // returning replayed Question and Image check thinking twice).
+  // visibilitychange + pageshow + tapping a RUNNING row all call
+  // resumeJob; the same job id resumes once, ever, in this page.
+  resumedJobIds: new Set(),
+  pruneStaleRunning(keepJobId = null) {
+    // Only the latest saved job may be RUNNING. Older RUNNING
+    // records are stale leftovers, never restored or replayed.
+    const history = Store.state.history.filter(h =>
+      h.decision !== 'RUNNING' || (keepJobId && h.jobId === keepJobId));
+    if (history.length !== Store.state.history.length) {
+      Store.set({ history }); Persistence.save(history); Render.history(history);
+    }
+    return history;
+  },
   async resumeJob(job) {
-    if (!job || !job.id || Store.state.busy || Store.state.current) return false;
+    if (!job || !job.id) { this.pruneStaleRunning(null); return false; }
+    // Restore only the latest saved job; anything else is stale.
+    const latest = Persistence.loadJob();
+    if (!latest || latest.id !== job.id) { this.pruneStaleRunning(latest?.id || null); return false; }
+    if (this.resumedJobIds.has(job.id) || Store.state.busy || Store.state.current) return false;
+    this.resumedJobIds.add(job.id);
     const run = { id: 'resume', controller: new AbortController(), interrupted: false, jobId: job.id };
     Store.set({ current: run });
     $('#empty').style.display = 'none';
     Render.user(job.name || 'Check this UI');
-    const rest = Store.state.history.filter(h => h.jobId !== job.id);
+    const rest = Store.state.history.filter(h => h.decision !== 'RUNNING');
     const history = [{ name: job.name || 'Check', decision: 'RUNNING', at: job.at || Date.now(), jobId: job.id }, ...rest];
     Store.set({ history }); Persistence.save(history); Render.history(history);
     try {
@@ -949,6 +969,8 @@ const Controller = {
     } finally {
       if (Store.state.current === run) Store.set({ current: null });
       this.setBusy(false);
+      // Finished, errored or stopped: no RUNNING record survives.
+      this.pruneStaleRunning(Persistence.loadJob()?.id || null);
     }
     return true;
   },
@@ -1501,9 +1523,11 @@ function syncSendBtn() {
 }
 $('#input').addEventListener('input', syncSendBtn);
 $('#composer').addEventListener('submit', e => { e.preventDefault(); Controller.sendMessage(); });
+Controller.pruneStaleRunning(Persistence.loadJob()?.id || null);
 Render.history(Store.state.history);
-// Reconnect to a background job left running when Safari was
-// backgrounded or closed; resume again whenever the page returns.
+// Reconnect to the latest background job left running when Safari
+// was backgrounded or closed. resumeJob dedupes by job id, so
+// visibility/pageshow returns never replay it twice.
 Controller.resumeJob(Persistence.loadJob());
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) Controller.resumeJob(Persistence.loadJob());

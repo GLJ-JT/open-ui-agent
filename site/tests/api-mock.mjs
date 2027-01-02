@@ -1187,5 +1187,8 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appJs.includes("document.addEventListener('visibilitychange'"), 'visibility resume poll');
   assert.ok(appJs.includes("decision: 'RUNNING'"), 'history shows running check');
   assert.ok(appJs.includes('Controller.resumeJob(Persistence.loadJob())'), 'history/load restores running check');
+  assert.ok(appJs.includes('resumedJobIds.has(job.id)'), 'job resume deduped one active per page');
+  assert.ok(appJs.includes('pruneStaleRunning'), 'stale RUNNING records cleared');
+  assert.ok(appJs.includes('latest.id !== job.id'), 'restore only latest job, older RUNNING never replayed');
   console.log('verdict format validation tests passed');
 }
