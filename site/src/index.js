@@ -48,7 +48,9 @@ async function submitForReview(request, env) {
   if (body.html) attachments.push({ kind: 'code', name: 'peer.html', text: String(body.html).slice(0, 200000) });
   const inner = new Request(new URL('/api/chat', request.url), {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ message: String(body.message || 'Check this UI').slice(0, 2000), attachments }),
+    // Optional BYOK for peer agents: forwarded per request, never stored or logged.
+    body: JSON.stringify({ message: String(body.message || 'Check this UI').slice(0, 2000), attachments,
+      ...(body.byok ? { byok: body.byok } : {}) }),
   });
   const stream = await chatPost({ request: inner, env });
   const text = await stream.text();

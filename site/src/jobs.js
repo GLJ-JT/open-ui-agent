@@ -54,7 +54,7 @@ export function publicJob(record, now = Date.now()) {
   };
 }
 
-async function runJob(env, id, origin) {
+async function runJob(env, id, origin, byok = null) {
   const rawPayload = await env.EPISODES.get(payloadKey(id));
   if (!rawPayload) return;
   const record = JSON.parse(await env.EPISODES.get(jobKey(id)) || 'null')
@@ -80,10 +80,15 @@ async function runJob(env, id, origin) {
     } catch { /* next flush retries */ }
   };
   try {
+    // BYOK key rejoins the payload in memory only. It was stripped
+    // before the payload was written to KV, so it is never stored.
+    const innerBody = byok
+      ? JSON.stringify({ ...JSON.parse(rawPayload), byok })
+      : rawPayload;
     const request = new Request(`${origin}/api/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', origin },
-      body: rawPayload,
+      body: innerBody,
     });
     const res = await chatPost({ request, env });
     if (!res.ok || !res.body) {
@@ -148,14 +153,21 @@ export async function createJob({ request, env, ctx }) {
   if (rawBody.length > 6_500_000) {
     return json(413, { error: 'Attachment too large. Images up to 4MB, code up to 200KB.' });
   }
-  try { JSON.parse(rawBody); } catch { return json(400, { error: 'Please send a valid message.' }); }
+  let parsedBody;
+  try { parsedBody = JSON.parse(rawBody); } catch { return json(400, { error: 'Please send a valid message.' }); }
+  // BYOK: strip the visitor key before anything is stored. The key
+  // travels to runJob in this isolate's memory only and dies with it.
+  const byok = parsedBody && typeof parsedBody === 'object' ? parsedBody.byok : null;
+  const storedBody = byok
+    ? JSON.stringify({ ...parsedBody, byok: undefined })
+    : rawBody;
   const id = crypto.randomUUID();
   const now = Date.now();
-  await env.EPISODES.put(payloadKey(id), rawBody, { expirationTtl: JOB_TTL_SECONDS });
+  await env.EPISODES.put(payloadKey(id), storedBody, { expirationTtl: JOB_TTL_SECONDS });
   await env.EPISODES.put(jobKey(id), JSON.stringify({
     id, status: 'running', events: [], created_at: now, updated_at: now,
   }), { expirationTtl: JOB_TTL_SECONDS });
-  const run = runJob(env, id, origin);
+  const run = runJob(env, id, origin, byok || null);
   if (ctx?.waitUntil) ctx.waitUntil(run);
   else run.catch(() => {});
   return json(202, { id, status: 'running' });

@@ -6,6 +6,7 @@
 <div class="brandrow"><span class="matrix headmatrix" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div><div class="modelwrap"><button type="button" class="modelbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Model: Auto, best first"><span class="modelbrand">Open UI Agent</span><span class="modelactive" aria-hidden="true">Auto</span><svg class="modelchev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="modelmenu" role="listbox" aria-label="Select model" hidden></div></div><div class="std">Standard Joe Tao v1</div></div></div>
 <button class="newcheck" data-action="new">New check</button>
 <button class="ghost" data-action="show-lessons" style="text-align:left">Lessons</button>
+<button class="ghost" data-action="show-byok" style="text-align:left">Your API key</button>
 <div><div class="histtitle">History</div><div class="hist" id="history"></div></div>
 <p class="sidefoot">Desktop or mobile, I check the screen as submitted. Other screens are not judged.</p>
 </aside>
@@ -48,5 +49,17 @@ Your file is sent to run the check. You approve any repair before it is sent.</p
 <div class="modalsheet" role="dialog" aria-modal="true" aria-labelledby="lessonsTitle">
 <div class="modalhead"><div class="focal" id="lessonsTitle">Lessons</div><button type="button" class="modalclose" data-action="close-lessons" aria-label="Close lessons">×</button></div>
 <div id="lessonsBody"><p class="body">Counting mistakes...</p></div>
+</div></div>
+<div class="modaloverlay" id="byokModal" hidden>
+<div class="modalsheet" role="dialog" aria-modal="true" aria-labelledby="byokTitle">
+<div class="modalhead"><div class="focal" id="byokTitle">Your API key</div><button type="button" class="modalclose" data-action="close-byok" aria-label="Close API key settings">×</button></div>
+<p class="body">Use your own free Gemini or GLM key and checks run on your quota, not the shared one. Your key is stored only in this browser, sent only with your check, and never stored or logged on the server. Leave a field empty to use the built-in key for that provider.</p>
+<label class="keylabel" for="byokGemini">Gemini API key</label>
+<input class="keyinput" id="byokGemini" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your Gemini key">
+<label class="keylabel" for="byokGlm">GLM API key</label>
+<input class="keyinput" id="byokGlm" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Paste your GLM key">
+<p class="body" id="byokStatus" role="status"></p>
+<div class="actions"><button class="primary" data-action="save-byok">Save key</button>
+<button class="ghost" data-action="remove-byok">Remove key</button></div>
 </div></div>
 <script src="/app.js"></script></body></html>

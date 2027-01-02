@@ -58,6 +58,15 @@ const Persistence = {
         JSON.stringify(Object.fromEntries(keys.map(k => [k, all[k]]))));
     } catch {}
   },
+  BYOK_KEY: 'open-ui-agent.byok.v1',
+  loadByok() { try { const v = JSON.parse(localStorage.getItem(this.BYOK_KEY) || '{}');
+    return { gemini: typeof v.gemini === 'string' ? v.gemini : '',
+      glm: typeof v.glm === 'string' ? v.glm : '' }; }
+    catch { return { gemini: '', glm: '' }; } },
+  saveByok(byok) { try {
+    if (byok.gemini || byok.glm) localStorage.setItem(this.BYOK_KEY, JSON.stringify(byok));
+    else localStorage.removeItem(this.BYOK_KEY);
+  } catch {} },
   JOB_KEY: 'open-ui-agent.job.v1',
   saveJob(job) { try { job ? localStorage.setItem(this.JOB_KEY, JSON.stringify(job)) : localStorage.removeItem(this.JOB_KEY); } catch {} },
   loadJob() { try { const raw = localStorage.getItem(this.JOB_KEY); if (!raw) return null;
@@ -241,6 +250,10 @@ const Transport = {
         return;
       }
     }
+    // BYOK joins at the wire only: payload, history, queue and the
+    // local cache key never carry the visitor key.
+    const byok = Byok.payload();
+    const wire = byok ? { ...payload, byok } : payload;
     let finalVerdict = null; let finalName = null;
     const capture = (ev) => {
       if ((ev.type === 'verdict' || ev.type === 'repair') && ev.verdict?.decision
@@ -250,7 +263,7 @@ const Transport = {
       return ev;
     };
     try {
-      for await (const ev of this.checkJob(payload, signal, user)) yield capture(ev);
+      for await (const ev of this.checkJob(wire, signal, user)) yield capture(ev);
     } finally {
       if (key && finalVerdict) {
         Persistence.saveCacheEntry(key, { verdict: finalVerdict, historyName: finalName });
@@ -1497,6 +1510,58 @@ Bus.on('export-lessons', async () => {
   a.href = url; a.download = 'open-ui-agent-lessons.json'; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 4000);
 });
+// BYOK: visitor Gemini/GLM keys live in this browser only
+// (localStorage), join the request at send time, and are never
+// stored or logged server-side. Empty field = built-in publisher
+// key for that provider.
+const Byok = {
+  load() { return Persistence.loadByok(); },
+  payload() {
+    const { gemini, glm } = this.load();
+    const out = {};
+    if (gemini) out.gemini = gemini;
+    if (glm) out.glm = glm;
+    return Object.keys(out).length ? out : null;
+  },
+  statusText() {
+    const { gemini, glm } = this.load();
+    if (gemini && glm) return 'Using your Gemini and GLM keys.';
+    if (gemini) return 'Using your Gemini key. GLM uses the built-in key.';
+    if (glm) return 'Using your GLM key. Gemini uses the built-in key.';
+    return 'Using the built-in key. Add yours to run on your own quota.';
+  },
+  valid(key) { return !key || (key.length >= 10 && key.length <= 256 && !/\s/.test(key)); },
+};
+function openByok() {
+  setDrawer(false);
+  const { gemini, glm } = Byok.load();
+  $('#byokGemini').value = gemini;
+  $('#byokGlm').value = glm;
+  $('#byokStatus').textContent = Byok.statusText();
+  openAnimated($('#byokModal'));
+  $('#byokGemini').focus({ preventScroll: true });
+}
+Bus.on('show-byok', openByok);
+Bus.on('close-byok', () => closeAnimated($('#byokModal')));
+Bus.on('save-byok', () => {
+  const gemini = $('#byokGemini').value.trim();
+  const glm = $('#byokGlm').value.trim();
+  if (!Byok.valid(gemini) || !Byok.valid(glm)) {
+    $('#byokStatus').textContent = 'That key format looks wrong. Paste the full key with no spaces.';
+    return;
+  }
+  Persistence.saveByok({ gemini, glm });
+  $('#byokStatus').textContent = Byok.statusText();
+  closeAnimated($('#byokModal'));
+});
+Bus.on('remove-byok', () => {
+  Persistence.saveByok({ gemini: '', glm: '' });
+  $('#byokGemini').value = '';
+  $('#byokGlm').value = '';
+  $('#byokStatus').textContent = Byok.statusText();
+});
+$('#byokModal').addEventListener('click', e => { if (e.target.id === 'byokModal') closeAnimated(e.target); });
+
 // Model selection, same method as JoeGPT: brand swaps to the active
 // model on hover/open, chevron, quiet menu, choice persisted. Auto is
 // best free model first; a picked model goes first, then fallback.
@@ -1555,6 +1620,13 @@ function initModelSelectors() {
       });
       menu.appendChild(opt);
     });
+    const keyOpt = document.createElement('button');
+    keyOpt.type = 'button'; keyOpt.className = 'modelopt byokopt';
+    const keyName = document.createElement('span');
+    keyName.textContent = Byok.payload() ? 'Your API key: on' : 'Use your own API key';
+    keyOpt.appendChild(keyName);
+    keyOpt.addEventListener('click', () => { closeAll(null); openByok(); });
+    menu.appendChild(keyOpt);
     btn.addEventListener('click', e => {
       e.stopPropagation();
       const open = menu.hidden || menu.classList.contains('closing');
@@ -1584,6 +1656,7 @@ document.addEventListener('keydown', e => {
   setPlus(false);
   setDrawer(false);
   closeAnimated($('#lessonsModal'));
+  closeAnimated($('#byokModal'));
 });
 Bus.on('pick-image', () => { setPlus(false); $('#imgInput').click(); });
 Bus.on('pick-code', () => { setPlus(false); $('#codeInput').click(); });

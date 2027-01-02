@@ -179,6 +179,16 @@ export function withProviderSlot(provider, fn) {
 export function providerForModel(model) {
   return model === GLM_PICK ? 'glm' : 'gemini';
 }
+// BYOK isolation: a visitor key gets its own pacing/breaker slot, so
+// the publisher key cooling down never blocks a visitor key and a
+// visitor 429 never cools the publisher. Slot name carries a short
+// in-memory hash only; the key itself is never stored or logged.
+export function providerSlotName(provider, key) {
+  if (!key) return provider;
+  let h = 5381;
+  for (let i = 0; i < key.length; i++) h = ((h << 5) + h + key.charCodeAt(i)) >>> 0;
+  return `${provider}:byok:${h.toString(36)}`;
+}
 // Retry-After: seconds, HTTP date, or Gemini retryDelay in the body.
 export function parseRetryAfterMs(headers, raw, now = Date.now()) {
   const header = headers?.get?.('retry-after');
@@ -219,8 +229,8 @@ export function stageFailureReason(err, prevModelLabel) {
 // generateContent, not Interactions: image input over Interactions hung
 // past 280s in live testing; inlineData here is the route the local
 // image-referee already proves. responseMimeType forces JSON verdicts.
-export function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
-  return withProviderSlot('gemini', () => callGeminiRaw(apiKey, model, parts, systemInstruction, maxOutputTokens));
+export function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144, slot = 'gemini') {
+  return withProviderSlot(slot, () => callGeminiRaw(apiKey, model, parts, systemInstruction, maxOutputTokens));
 }
 async function callGeminiRaw(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
   const startedAt = Date.now();
@@ -262,8 +272,8 @@ async function callGeminiRaw(apiKey, model, parts, systemInstruction, maxOutputT
 export function glmModelForParts(parts) {
   return (parts || []).some((p) => p?.inlineData) ? GLM_VISION_MODEL : GLM_TEXT_MODEL;
 }
-export function callGlm(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
-  return withProviderSlot('glm', () => callGlmRaw(glmKey, model, parts, systemInstruction, maxOutputTokens));
+export function callGlm(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144, slot = 'glm') {
+  return withProviderSlot(slot, () => callGlmRaw(glmKey, model, parts, systemInstruction, maxOutputTokens));
 }
 async function callGlmRaw(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
   const startedAt = Date.now();

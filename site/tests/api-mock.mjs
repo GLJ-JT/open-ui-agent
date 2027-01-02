@@ -1280,3 +1280,112 @@ assert.ok(!appJs.includes('void row.offsetHeight'), 'no forced reflow per thinki
 assert.ok(!appJs.includes('void t.el.offsetHeight'), 'no forced reflow on collapse');
 console.log('scroll jank assertions passed');
 }
+
+// BYOK: visitor key per request, local only client-side, never
+// stored/logged server-side, publisher fallback when absent.
+{
+  const { parseByok, providerSlotName, resetProviderLimits } =
+    await import('../functions/api/chat.js');
+  resetProviderLimits();
+  assert.deepEqual(parseByok(null), { gemini: null, glm: null });
+  assert.deepEqual(parseByok({ gemini: ' visitor-gemini-key-123 ' }),
+    { gemini: 'visitor-gemini-key-123', glm: null });
+  assert.equal(parseByok({ gemini: 'has spaces in it ok' }), null);
+  assert.equal(parseByok({ glm: 'short' }), null);
+  assert.equal(parseByok('nope'), null);
+  const slot = providerSlotName('gemini', 'visitor-gemini-key-123');
+  assert.ok(slot.startsWith('gemini:byok:') && !slot.includes('visitor'),
+    'slot name carries hash only, never the key');
+  assert.notEqual(slot, providerSlotName('gemini', 'other-visitor-key-456'));
+  assert.equal(providerSlotName('gemini', null), 'gemini');
+
+  const seen = [];
+  const rf = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => {
+    seen.push({ url: String(url), headers: opts.headers || {} });
+    const text = '{"decision":"PASS","focal":"ok"}';
+    if (String(url).includes('z.ai')) {
+      return new Response(JSON.stringify({ choices: [{ message: { content: text } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  const env = { OPEN_UI_AGENT: 'publisher-gemini-key', OPEN_UI_AGENT_GLM: 'publisher-glm-key' };
+  const post = (body, e = env) => chat({ request: req('/api/chat', {
+    method: 'POST', headers: { origin: base, 'content-type': 'application/json' },
+    body: JSON.stringify(body) }), env: e });
+  try {
+    // Visitor Gemini key wins over publisher; key never in output.
+    let r = await post({ message: 'Is this clear?', byok: { gemini: 'visitor-gemini-key-123' } });
+    let out = await r.text();
+    assert.equal(seen.at(-1).headers['x-goog-api-key'], 'visitor-gemini-key-123',
+      'visitor Gemini key sent to Google');
+    assert.ok(out.includes('Using your Gemini key'), 'thinking names BYOK');
+    assert.ok(!out.includes('visitor-gemini-key-123'), 'key never echoed in stream');
+    // No BYOK: publisher fallback.
+    r = await post({ message: 'Is this clear?' });
+    out = await r.text();
+    assert.equal(seen.at(-1).headers['x-goog-api-key'], 'publisher-gemini-key',
+      'publisher fallback when no visitor key');
+    assert.ok(!out.includes('Using your'), 'no BYOK line without visitor key');
+    // Visitor GLM key alone, no publisher GLM configured.
+    r = await post({ message: 'Is this clear?', model: 'glm',
+      byok: { glm: 'visitor-glm-key-123' } }, { OPEN_UI_AGENT: 'publisher-gemini-key' });
+    out = await r.text();
+    assert.equal(seen.at(-1).headers.Authorization, 'Bearer visitor-glm-key-123',
+      'visitor GLM key sent to Z.ai');
+    assert.ok(!out.includes('visitor-glm-key-123'), 'GLM key never echoed');
+    // Invalid format: 400, no model call, key not echoed.
+    const before = seen.length;
+    r = await post({ message: 'x', byok: { gemini: 'bad key with spaces' } });
+    assert.equal(r.status, 400);
+    assert.equal(seen.length, before, 'invalid BYOK never reaches a model');
+    assert.ok(!(await r.text()).includes('bad key'), 'invalid key not echoed');
+    // Background job: key stripped before KV, rejoins in memory only.
+    const { createJob } = await import('../src/jobs.js');
+    const store = new Map();
+    const kv = { get: async (k) => store.get(k) ?? null,
+      put: async (k, v) => { store.set(k, v); },
+      delete: async (k) => { store.delete(k); } };
+    let jobRun = null;
+    const jr = await createJob({ request: req('/api/jobs', {
+      method: 'POST', headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ message: 'Is this clear?',
+        byok: { gemini: 'visitor-gemini-key-123' } }) }),
+      env: { ...env, EPISODES: kv }, ctx: { waitUntil: (p) => { jobRun = p; } } });
+    assert.equal(jr.status, 202);
+    for (const v of store.values()) {
+      assert.ok(!String(v).includes('visitor-gemini-key-123'),
+        'visitor key never written to KV job payload');
+    }
+    await jobRun;
+    assert.equal(seen.at(-1).headers['x-goog-api-key'], 'visitor-gemini-key-123',
+      'job run still uses visitor key from memory');
+    for (const v of store.values()) {
+      assert.ok(!String(v).includes('visitor-gemini-key-123'),
+        'visitor key absent from stored job events');
+    }
+  } finally { globalThis.fetch = rf; resetProviderLimits(); }
+
+  // Client: local-only storage, modal, wire-only injection.
+  const fs = await import('node:fs');
+  const appJs = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const indexHtml = fs.readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(appJs.includes("BYOK_KEY: 'open-ui-agent.byok.v1'"), 'key stored in this browser only');
+  assert.ok(appJs.includes('const wire = byok ? { ...payload, byok } : payload;'),
+    'key joins at the wire, payload/history stay clean');
+  assert.ok(appJs.includes("Bus.on('show-byok', openByok)"), 'BYOK modal opens');
+  assert.ok(appJs.includes("Bus.on('save-byok'"), 'BYOK save wired');
+  assert.ok(appJs.includes("Bus.on('remove-byok'"), 'BYOK remove wired');
+  assert.ok(appJs.includes("'Use your own API key'"), 'model menu BYOK entry');
+  assert.ok(indexHtml.includes('id="byokModal"'), 'BYOK modal in page');
+  assert.ok(indexHtml.includes('id="byokGemini" type="password"'), 'Gemini key password input');
+  assert.ok(indexHtml.includes('id="byokGlm" type="password"'), 'GLM key password input');
+  assert.ok(indexHtml.includes('never stored or logged on the server'), 'modal states the deal plainly');
+  assert.ok(indexHtml.includes('data-action="show-byok"'), 'sidebar BYOK entry');
+  const manifest = JSON.parse(fs.readFileSync(
+    new URL('../public/agent-manifest.json', import.meta.url), 'utf8'));
+  assert.equal(manifest.deployment.direct_byok, true, 'manifest declares BYOK');
+  console.log('byok tests passed');
+}

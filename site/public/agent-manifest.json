@@ -21,7 +21,7 @@
   "llm_router": {
     "base_url": "https://open-ui-agent.joe-tianchen-tao.workers.dev/api",
     "mock": false,
-    "note": "Publisher-funded default inference on the Worker. Free models only. No visitor key required; no key is sent to peer sites."
+    "note": "Publisher-funded default inference on the Worker, free models only. Optional BYOK: a visitor or peer may send its own Gemini/GLM key per request (body.byok); it is used for that request only, never stored or logged. No key is sent to peer sites."
   },
   "allowed_peers": [],
   "peer_policy": {
@@ -54,7 +54,7 @@
     "mode": "hosted",
     "self_contained_runtime": true,
     "browser_mock": false,
-    "direct_byok": false,
+    "direct_byok": true,
     "public_mcp_facade": false
   },
   "actions": {

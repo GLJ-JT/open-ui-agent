@@ -263,7 +263,8 @@ export function buildInterim(inventory, meta = {}) {
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
-export async function callStage({apiKey,glmKey=null,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null,stageKind=null,startModel=null,backoffBaseMs=BUSY_BACKOFF_BASE_MS}) {
+export async function callStage({apiKey,glmKey=null,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null,stageKind=null,startModel=null,backoffBaseMs=BUSY_BACKOFF_BASE_MS,keySlots=null}) {
+  const slotFor = (model) => keySlots?.[providerForModel(model)] || providerForModel(model);
   const order = stageQueue(stageKind, preferModel, startModel, { apiKey, glmKey });
   if (!order.length) {
     throw Object.assign(new Error(preferModel === GLM_PICK
@@ -295,7 +296,7 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
   {
     const providers = [...new Set(queue.map(providerForModel))];
     const cooling = new Map(providers
-      .map((prov) => [prov, providerCooldownRemainingMs(prov)])
+      .map((prov) => [prov, providerCooldownRemainingMs(keySlots?.[prov] || prov)])
       .filter(([, ms]) => ms > 0));
     if (cooling.size && cooling.size < providers.length) {
       const other = providers.find((prov) => !cooling.has(prov));
@@ -331,7 +332,7 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
     // Breaker tripped mid-stage (parallel pocket): same provider-
     // level rule. Drop that provider's remaining models together,
     // one status line; nowhere else to go means one wait, once.
-    const cooldownMs = providerCooldownRemainingMs(providerForModel(model));
+    const cooldownMs = providerCooldownRemainingMs(slotFor(model));
     if (cooldownMs > 0) {
       const prov = providerForModel(model);
       const rest = queue.slice(i + 1)
@@ -376,8 +377,8 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
           ? system + '\nPrevious reply had the wrong shape. Return ONLY the exact JSON shape requested, no prose.'
           : system;
         const text=model === GLM_PICK
-          ? await callGlm(glmKey,actualModel,parts,sys,maxTokens)
-          : await callGemini(apiKey,model,parts,sys,maxTokens);
+          ? await callGlm(glmKey,actualModel,parts,sys,maxTokens,slotFor(model))
+          : await callGemini(apiKey,model,parts,sys,maxTokens,slotFor(model));
         let json;
         try { json=parseModelJson(text); }
         catch (parseErr) { throw Object.assign(parseErr,{parse:true,elapsedMs:Date.now()-attemptStartedAt}); }
@@ -418,7 +419,7 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
       const prov = providerForModel(queue[i]);
       const restOther = queue.slice(i + 1)
         .filter((m) => providerForModel(m) !== prov);
-      if (providerCooldownRemainingMs(prov) > 0 && restOther.length) {
+      if (providerCooldownRemainingMs(keySlots?.[prov] || prov) > 0 && restOther.length) {
         // Still cooling and another provider queued: rest of the
         // cooling provider leaves together, one status line.
         if (restOther[0] === GLM_PICK && geminiBusyOnly) {
@@ -526,7 +527,7 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
         // provider's models leave together with one status line;
         // every provider cooling waits once, tries once, stops.
         const repairCooldownMs =
-          providerCooldownRemainingMs(providerForModel(model));
+          providerCooldownRemainingMs(slotFor(model));
         if (repairCooldownMs > 0) {
           const prov = providerForModel(model);
           const rest = repairOrder.slice(modelIndex + 1)
@@ -559,8 +560,8 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
           const repairAttemptStartedAt = Date.now();
           const text = model === GLM_PICK
             ? await callGlm(glmKey, glmModelForParts([{ text: prompt }]),
-                [{ text: prompt }], repairSystem, 6144)
-            : await callGemini(apiKey, model, [{ text: prompt }], repairSystem, 6144);
+                [{ text: prompt }], repairSystem, 6144, slotFor(model))
+            : await callGemini(apiKey, model, [{ text: prompt }], repairSystem, 6144, slotFor(model));
           let parsed;
           try { parsed = parseModelJson(text); }
           catch (parseErr) { throw Object.assign(parseErr, { parse: true, elapsedMs: Date.now() - repairAttemptStartedAt }); }
@@ -580,7 +581,7 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
             const prov = providerForModel(model);
             const restOther = repairOrder.slice(modelIndex + 1)
               .filter((m) => providerForModel(m) !== prov);
-            if (providerCooldownRemainingMs(prov) > 0 && restOther.length) {
+            if (providerCooldownRemainingMs(keySlots?.[prov] || prov) > 0 && restOther.length) {
               if (restOther[0] === GLM_PICK && geminiBusyOnly) {
                 status('preparing', 'Gemini busy, trying GLM',
                   'Second provider, free GLM Flash, no fake verdict');
@@ -612,7 +613,7 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
         try {
           const before=verdict.dissection.score?.total;
           const rubric=(verdict.dissection.score?.breakdown||[]).map((x)=>({part:x.part,max:x.max}));
-          const rs = await callStage({apiKey,glmKey,status,label:'Rescoring repair',
+          const rs = await callStage({apiKey,glmKey,keySlots,status,label:'Rescoring repair',
             parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nFrame ${vp.width}x${vp.height} aspect ${vp.aspect}, submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}. Deterministic criticals already found: ${JSON.stringify(detCriticals)}\nCompleteness checklist:\n${inventoryChecklist(verdict.inventory).join('\n')}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
             system:assembleRescorePrompt(repairCtx),maxTokens:900,
             preferModel, stageKind:'synthesis',

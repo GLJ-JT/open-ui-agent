@@ -27,6 +27,19 @@
               "mobile",
               "tablet"
             ]
+          },
+          "byok": {
+            "type": "object",
+            "description": "Optional visitor Gemini/GLM key, used for this request only, never stored or logged. Absent provider falls back to the publisher key.",
+            "properties": {
+              "gemini": {
+                "type": "string"
+              },
+              "glm": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
           }
         },
         "additionalProperties": false
