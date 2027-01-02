@@ -30,12 +30,8 @@ binding = "ASSETS"
 [triggers]
 crons = ["10 3 * * *"]
 
-# Learning storage. KV namespace already created by Joe:
-#   open-ui-agent-episodes
-# To switch durable storage on, uncomment the three lines below and
-# paste the namespace ID from the KV list page, then redeploy.
-# Until then /api/feedback returns storage_not_configured and browsers
-# queue shared cases locally and retry. Nothing is lost.
-# [[kv_namespaces]]
-# binding = "EPISODES"
-# id = "PASTE_NAMESPACE_ID_HERE"
+# Learning storage. KV namespace open-ui-agent-episodes, bound as
+# EPISODES for shared feedback cases, candidates and promoted lessons.
+[[kv_namespaces]]
+binding = "EPISODES"
+id = "ffc9de513c71446ebd19ff3e11c25c72"
