@@ -45,7 +45,7 @@ only portfolio dependency left. Self-host the two woff2 files under
      `npx wrangler pages deploy public --project-name open-ui-agent`
      Wrangler picks up `functions/` beside `public/` automatically.
 2. Set secrets on the new project, Production and Preview:
-   Settings, Variables and Secrets, add `open-ui-agent` (Gemini API key)
+   Settings, Variables and Secrets, add `OPEN_UI_AGENT` (Gemini API key)
    and `LEARNING_ADMIN_KEY` (long password Joe chooses).
    Never send either value to Muse, never commit them.
 3. Bind KV. Namespace `open-ui-agent-episodes` already exists.
@@ -59,7 +59,7 @@ only portfolio dependency left. Self-host the two woff2 files under
    the ID must land in the file for Git deploys.
 4. Deploy the cron worker after KV ID and secrets exist:
    `cd workers/open-ui-learning`,
-   `npx wrangler secret put open-ui-agent`,
+   `npx wrangler secret put OPEN_UI_AGENT`,
    `npx wrangler secret put LEARNING_ADMIN_KEY`,
    `npx wrangler deploy`.
    Or authorise Muse through browser takeover so Joe signs in

@@ -9,7 +9,7 @@
 #   Root directory:         /
 #
 # Secrets, dashboard only, Production + Preview, names only here:
-#   open-ui-agent              Gemini API key (free models only, paid blocked)
+#   OPEN_UI_AGENT              Gemini API key (free models only, paid blocked)
 #   LEARNING_ADMIN_KEY  long password Joe chooses, never committed
 name = "open-ui-agent"
 pages_build_output_dir = "public"

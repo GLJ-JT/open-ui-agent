@@ -54,7 +54,7 @@ const fetchImpl = async (url) => {
     { candidates: [{ content: { parts: [{ text }] } }] }) };
 };
 
-const result = await runLearning({ EPISODES: kv, 'open-ui-agent': 'test-key-not-real' }, { fetchImpl });
+const result = await runLearning({ EPISODES: kv, OPEN_UI_AGENT: 'test-key-not-real' }, { fetchImpl });
 assert.equal(result.ok, true); assert.equal(result.ran, true);
 assert.equal(models[0], 'gemini-helium'); // best free model first
 assert.equal(result.candidate.eval.total, EVAL_CASES.length);
@@ -63,7 +63,7 @@ assert.ok(store.has('lessons:candidates')); assert.ok(store.has('eval:latest'));
 assert.equal(store.has('lessons:promoted'), false); // never self-promotes
 
 // Second run: no new cases, gate stays shut.
-const again = await runLearning({ EPISODES: kv, 'open-ui-agent': 'test-key-not-real' }, { fetchImpl });
+const again = await runLearning({ EPISODES: kv, OPEN_UI_AGENT: 'test-key-not-real' }, { fetchImpl });
 assert.equal(again.ran, false);
 
 console.log('learning mock tests passed:', {

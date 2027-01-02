@@ -9,7 +9,7 @@ at `/admin/` on the standalone site. Nothing goes live by itself.
 Deploy after the KV namespace ID is pasted into `wrangler.toml`
 here and in the site root `wrangler.toml`, same ID both places:
 
-    npx wrangler secret put open-ui-agent
+    npx wrangler secret put OPEN_UI_AGENT
     npx wrangler secret put LEARNING_ADMIN_KEY
     npx wrangler deploy
 
