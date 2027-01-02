@@ -1174,6 +1174,8 @@ console.log('rule registry trigger/gate/eval tests passed');
   const indexOnly = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
   assert.ok(indexOnly.includes('class="newcheckicon"') && indexOnly.includes('M21 15a3.5 3.5') && indexOnly.includes('m15.6 6.4 2 2-5.4 5.4'), 'new check icon is bubble plus pen');
   assert.ok(!indexOnly.includes('M12 20h9'), 'new check icon no longer pen only');
+  assert.ok(appCss.includes('.topbar .newcheckicon{width:48px;height:48px;min-width:48px;min-height:48px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#3a3a40;padding:0}'), 'new check icon only, no outline or button background, 48 target');
+  assert.ok(!/\.newcheckicon\{[^}]*(border:1px|background:#fff)/.test(appCss), 'new check no outline button fill');
   assert.ok(!appCss.includes('margin-left:-12px'), 'no off-grid ghost indent');
   // Stats group with the focal, body reads after a clear gap; brief,
   // gaze and score use greyscale text, no fill, so expanded evidence
