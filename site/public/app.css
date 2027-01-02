@@ -127,4 +127,30 @@ pre{background:#111113;color:#f5f5f7;border-radius:14px;padding:16px;overflow:au
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}.step.current .slabel{background:none;-webkit-text-fill-color:#111113;color:#111113}}
 .dmore{margin-top:20px;color:#5b5b62}.dmore summary{cursor:pointer;list-style:none;font-size:14px;line-height:20px;font-weight:500;color:#5b5b62;padding:0;min-height:44px;display:flex;align-items:center;gap:8px}.dmore summary::-webkit-details-marker{display:none}.dmore summary::after{content:'\203A';font-size:20px;line-height:20px;color:#8a8a93;transition:transform 240ms cubic-bezier(.22,1,.36,1)}.dmore summary:hover{color:#3a3a40}.dmore[open] summary{color:#3a3a40}.dmore[open] summary::after{transform:rotate(90deg)}.dmore .dsec{margin-top:8px}.dmore .dsec+.dsec{margin-top:20px}.dmore .dsec h3{color:#8a8a93}.dmore .dsec p,.dmore .dsec li,.dmore .scorerow{color:#5b5b62}@media(max-width:767px){.dmore summary{font-size:16px;line-height:22px;min-height:48px}}
 @media(min-width:768px) and (max-width:1023px){.actions:has(>:nth-child(3)){grid-auto-flow:row;grid-template-columns:repeat(2,minmax(0,1fr))}.actions:has(>:nth-child(3)) .primary{grid-column:1/-1}.actions:has(>:nth-child(4))>:last-child{grid-column:1/-1}}
-.interimlabel{color:#5b5b62;font-size:13px;line-height:20px;font-weight:500;margin:0 0 8px}.interimfocal{font-size:20px;line-height:28px;color:#3a3a40}.interimev{color:#5b5b62}.msg.interim .card{transition:opacity 280ms ease}@media(max-width:767px){.interimlabel{font-size:16px;line-height:22px}}
+/* Interim reads as still working, never as a result: breathing
+   hairline outline (outline, not border, so no layout shift when
+   the final card replaces it), one pulsing dot, a slow greyscale
+   sheen across the surface and shine on the label only. All motion
+   is lightness, no colour, no shadow, nothing competing with the
+   thinking timeline above it. */
+.interimlabel{color:#5b5b62;font-size:13px;line-height:20px;font-weight:500;margin:0 0 8px;display:flex;align-items:center;gap:8px}
+.interimdot{position:relative;flex:none;width:8px;height:8px;border-radius:50%;background:#5b5b62;animation:interimpulse 1.6s ease-in-out infinite}
+.interimdot::after{content:'';position:absolute;inset:-4px;border-radius:50%;border:1px solid rgba(17,17,19,.28);animation:interimring 1.6s ease-out infinite}
+@keyframes interimpulse{0%,100%{opacity:.45;transform:scale(.82)}50%{opacity:1;transform:scale(1)}}
+@keyframes interimring{0%{opacity:.55;transform:scale(.55)}70%,100%{opacity:0;transform:scale(1.15)}}
+.interimlabel .interimtext{background:linear-gradient(100deg,#5b5b62 20%,#aeaeb2 50%,#5b5b62 80%);background-size:200% 100%;-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent;animation:shine 2.4s linear infinite}
+.interimfocal{font-size:20px;line-height:28px;color:#3a3a40}.interimev{color:#5b5b62}
+.msg.interim .card{position:relative;overflow:hidden;outline:1px solid rgba(17,17,19,.10);outline-offset:-1px;animation:interimbreathe 2.8s ease-in-out infinite}
+@keyframes interimbreathe{0%,100%{outline-color:rgba(17,17,19,.08)}50%{outline-color:rgba(17,17,19,.24)}}
+.msg.interim .card::after{content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:linear-gradient(105deg,transparent 35%,rgba(17,17,19,.035) 50%,transparent 65%);background-size:220% 100%;animation:interimsheen 3.2s ease-in-out infinite}
+@keyframes interimsheen{0%{background-position:120% 0}55%,100%{background-position:-80% 0}}
+/* Final settle: the verdict lands in the interim card's exact place,
+   breathing stops, outline fades out, card settles down 3px once.
+   Stillness after motion is what says finished. */
+.msg.settled .card{animation:finalsettle 460ms cubic-bezier(.22,1,.36,1) both}
+@keyframes finalsettle{from{opacity:.65;transform:translateY(3px) scale(.996);outline:1px solid rgba(17,17,19,.22);outline-offset:-1px}to{opacity:1;transform:none;outline:1px solid rgba(17,17,19,0);outline-offset:-1px}}
+@media(max-width:767px){.interimlabel{font-size:16px;line-height:22px}}
+/* Reduced motion: no breathing, pulse, sheen or settle. The static
+   outline, solid dot and muted label still say interim; the final
+   card simply appears at full opacity. */
+@media(prefers-reduced-motion:reduce){.msg.interim .card,.msg.settled .card{animation:none}.msg.interim .card::after{display:none}.interimdot{animation:none;opacity:1;transform:none}.interimdot::after{display:none}.interimlabel .interimtext{background:none;-webkit-text-fill-color:#5b5b62;color:#5b5b62}}

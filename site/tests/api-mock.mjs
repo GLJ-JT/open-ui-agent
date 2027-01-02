@@ -1242,6 +1242,20 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appJs.includes('Render.clearInterim()'), 'abort clears interim, never left standing');
   assert.ok(appCss.includes('.interimlabel{color:#5b5b62;'), 'interim label muted greyscale text');
   assert.ok(appCss.includes('.interimfocal{font-size:20px;line-height:28px;color:#3a3a40}'), 'interim focal below final focal weight');
+  // Interim animation: breathing outline, pulse dot, sheen/shine,
+  // final settle, reduced motion static. Lightness only.
+  assert.ok(appJs.includes('class="interimdot" aria-hidden="true"'), 'interim pulse dot, decorative');
+  assert.ok(appJs.includes('class="interimtext"'), 'interim label shine span');
+  assert.ok(appCss.includes('@keyframes interimbreathe'), 'interim border breathes');
+  assert.ok(appCss.includes('outline:1px solid rgba(17,17,19,.10);outline-offset:-1px'), 'breathing outline, no layout shift');
+  assert.ok(appCss.includes('@keyframes interimpulse') && appCss.includes('@keyframes interimring'), 'pulse dot with ring');
+  assert.ok(appCss.includes('@keyframes interimsheen'), 'slow greyscale sheen');
+  assert.ok(appCss.includes('.interimlabel .interimtext{') && appCss.includes('animation:shine 2.4s'), 'label shine');
+  assert.ok(appCss.includes('@keyframes finalsettle') && appCss.includes('.msg.settled .card{'), 'final card settles, breathing stops');
+  assert.ok(appJs.includes("d.classList.add('settled')"), 'replacing interim marks final settled');
+  assert.ok(appJs.includes("el.classList.remove('settled')"), 'refreshed interim keeps breathing, not settled');
+  assert.ok(appCss.includes('@media(prefers-reduced-motion:reduce){.msg.interim .card,.msg.settled .card{animation:none}'), 'reduced motion: interim and settle static');
+  assert.ok(appCss.includes('.interimdot{animation:none;opacity:1;transform:none}'), 'reduced motion: solid static dot still reads interim');
   const { buildInterim } = await import('../functions/api/chat.js');
   const early = buildInterim({ app: '', regions: [{ name: 'Header', purpose: 'nav', items: ['Home'] }],
     unread: ['axis values blurred'] }, { scope: 'Mobile' });

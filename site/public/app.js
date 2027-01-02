@@ -763,6 +763,9 @@ const Render = {
   proof(p) { return `<div class="proof">${p.map(x => `<div><b>${x[0]}</b><span>${x[1]}</span></div>`).join('')}</div>`; },
   agent(html, replaceEl = null) {
     const d = document.createElement('div'); d.className = 'msg';
+    // Replacing the interim card = final settle (breathing stops).
+    if (replaceEl && replaceEl.classList && replaceEl.classList.contains('interim'))
+      d.classList.add('settled');
     d.innerHTML = `<div class="card">${html}</div>`;
     if (replaceEl && replaceEl.parentNode) replaceEl.replaceWith(d);
     else this.messages.appendChild(d);
@@ -806,12 +809,13 @@ const Render = {
     // Early read under the thinking timeline: muted label, focal
     // draft, evidence read so far, no actions until the final
     // verdict replaces this card in place. Never saved to history.
-    const el = this.agent(`<p class="interimlabel">${esc(it.label || 'Early read')}</p>
+    const el = this.agent(`<p class="interimlabel"><span class="interimdot" aria-hidden="true"></span><span class="interimtext">${esc(it.label || 'Early read')}</span></p>
       <div class="focal interimfocal">${esc(it.focal || '')}</div>
       ${(it.evidence || []).length ? `<div class="evidence">${it.evidence.map(e =>
         `<div class="evrow interimev">${esc(e)}</div>`).join('')}</div>` : ''}
       <p class="scopenote">${esc(it.note || 'Interim only. Final verdict replaces this.')}</p>`,
       this.interimEl || null);
+    el.classList.remove('settled'); // a refreshed interim keeps breathing
     el.classList.add('interim');
     this.interimEl = el;
     return el;
