@@ -52,8 +52,10 @@ const Persistence = {
     } catch {}
   },
   JOB_KEY: 'open-ui-agent.job.v1',
-  saveJob(id) { try { id ? localStorage.setItem(this.JOB_KEY, id) : localStorage.removeItem(this.JOB_KEY); } catch {} },
-  loadJob() { try { return localStorage.getItem(this.JOB_KEY); } catch { return null; } }
+  saveJob(job) { try { job ? localStorage.setItem(this.JOB_KEY, JSON.stringify(job)) : localStorage.removeItem(this.JOB_KEY); } catch {} },
+  loadJob() { try { const raw = localStorage.getItem(this.JOB_KEY); if (!raw) return null;
+    try { const j = JSON.parse(raw); return j && j.id ? j : { id: raw }; } catch { return { id: raw }; }
+  } catch { return null; } }
 };
 
 /* ---------- 2. State store ---------- */
@@ -248,13 +250,33 @@ const Transport = {
       }
     }
   },
-  // Direct stream is default: the browser is open, the request
-  // stays alive with 15s pings, no waitUntil platform limit and
-  // no KV polling lag. Server jobs remain for reconnecting an
-  // already-started job after leaving; they are not the default
-  // because waitUntil background time is platform-limited and a
-  // long synthesis was cut at ~96s (2027-01-02).
-  async *checkJob(payload, signal) { yield* this.checkDirect(payload, signal); },
+  // Desktop direct stream: browser open, request alive, no
+  // waitUntil limit. Mobile (iPhone Safari especially) defaults
+  // to a server job: Safari suspends the page in background and
+  // kills the stream, the job keeps running and polling resumes
+  // on return. Job create failure falls back to direct.
+  backgroundProne() {
+    return matchMedia('(max-width: 767px)').matches
+      || /iPhone|iPad|iPod/.test(navigator.userAgent)
+      || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
+  },
+  async *checkJob(payload, signal) {
+    if (!this.backgroundProne()) { yield* this.checkDirect(payload, signal); return; }
+    let id = null;
+    try {
+      const res = await fetch('/api/jobs', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload), signal });
+      if (res.ok) id = (await res.json()).id;
+    } catch (err) { if (err && err.name === 'AbortError') throw err; }
+    if (!id) { yield* this.checkDirect(payload, signal); return; }
+    const name = payload.attachments?.length ? 'Image check' : 'Question';
+    Persistence.saveJob({ id, name, at: Date.now() });
+    yield { type: 'job', id, name };
+    yield { type: 'status', label: 'Running in background',
+      detail: 'Safe to leave Safari. History restores this check.' };
+    yield* this.pollJob(id, signal);
+  },
   async *pollJob(id, signal) {
     let seen = 0;
     for (;;) {
@@ -285,7 +307,18 @@ const Transport = {
           return;
         }
       }
-      await new Promise(r => setTimeout(r, 2500));
+      await new Promise(resolve => {
+        const wake = () => { cleanup(); resolve(); };
+        const cleanup = () => { clearTimeout(timer);
+          document.removeEventListener('visibilitychange', onVis);
+          window.removeEventListener('pageshow', wake);
+          window.removeEventListener('online', wake); };
+        const onVis = () => { if (!document.hidden) wake(); };
+        const timer = setTimeout(wake, document.hidden ? 15000 : 2500);
+        document.addEventListener('visibilitychange', onVis);
+        window.addEventListener('pageshow', wake);
+        window.addEventListener('online', wake);
+      });
     }
   },
   async *checkDirect(payload, signal) {
@@ -587,7 +620,7 @@ const Render = {
   scroll() { this.thread.scrollTop = this.thread.scrollHeight; },
   history(records) {
     $('#history').innerHTML = records.length
-      ? records.slice(0, 8).map(h => `<div class="histrow"><span>${esc(h.name)}</span><b>${esc(h.decision)}</b></div>`).join('')
+      ? records.slice(0, 20).map((h, i) => `<button type="button" class="histrow" data-action="open-history-item" data-index="${i}"><span>${esc(h.name)}</span><b>${esc(h.decision)}</b></button>`).join('')
       : '<div class="histrow"><span>No checks yet</span></div>';
   },
   attachments(list) {
@@ -814,6 +847,10 @@ const Render = {
   }
 };
 
+const slimVerdict = v => ({ decision: v.decision, focal: v.focal, reasoning: v.reasoning,
+  proof: v.proof || [], scope_note: v.scope_note || '',
+  dissection: v.dissection ? { keep: v.dissection.keep || [], fix: v.dissection.fix || [] } : null });
+
 /* ---------- 8. Controller layer ---------- */
 const Controller = {
   seq: 0,
@@ -834,6 +871,12 @@ const Controller = {
     try {
       for await (const ev of stream) {
         if (run && run.controller.signal.aborted) break;
+        if (ev.type === 'job') {
+          if (run) run.jobId = ev.id;
+          const rest = Store.state.history.filter(h => h.jobId !== ev.id);
+          const history = [{ name: ev.name || 'Check', decision: 'RUNNING', at: Date.now(), jobId: ev.id }, ...rest];
+          Store.set({ history }); Persistence.save(history); Render.history(history);
+        }
         if (ev.type === 'status') {
           const detail = ev.detail || '';
           if (detail.startsWith('Evidence from ')) Render.lastModel = detail.slice(14);
@@ -847,13 +890,15 @@ const Controller = {
           if (small) small.textContent = ev.detail;
         }
         if (ev.type === 'error') {
+          if (run && run.jobId) { const history = Store.state.history.filter(h => h.jobId !== run.jobId);
+            Store.set({ history }); Persistence.save(history); Render.history(history); }
           await Render.thinkingDone(t);
           Render.agent(`<div class="focal">Check did not run.</div><p class="body">${esc(ev.message)}</p>`);
         }
         if (ev.type === 'critique') {
           // Verdict now, repair updates the same card when it lands.
           Render.verdict(ev.verdict, beforeImg);
-          const history = [{ name: ev.historyName, decision: ev.verdict.decision }, ...Store.state.history];
+          const history = [{ name: ev.historyName, decision: ev.verdict.decision, at: Date.now(), verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
         if (ev.type === 'repair') {
@@ -863,7 +908,7 @@ const Controller = {
         if (ev.type === 'verdict') {
           await Render.thinkingDone(t);
           Render.verdict(ev.verdict, beforeImg);
-          const history = [{ name: ev.historyName, decision: ev.verdict.decision }, ...Store.state.history];
+          const history = [{ name: ev.historyName, decision: ev.verdict.decision, at: Date.now(), verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
       }
@@ -876,6 +921,23 @@ const Controller = {
         Render.agent(`<div class="focal">Check did not run.</div><p class="body">${esc(err && err.message || 'Try again.')}</p>`);
       }
     }
+  },
+  async resumeJob(job) {
+    if (!job || !job.id || Store.state.busy || Store.state.current) return false;
+    const run = { id: 'resume', controller: new AbortController(), interrupted: false, jobId: job.id };
+    Store.set({ current: run });
+    $('#empty').style.display = 'none';
+    Render.user(job.name || 'Check this UI');
+    const rest = Store.state.history.filter(h => h.jobId !== job.id);
+    const history = [{ name: job.name || 'Check', decision: 'RUNNING', at: job.at || Date.now(), jobId: job.id }, ...rest];
+    Store.set({ history }); Persistence.save(history); Render.history(history);
+    try {
+      await this.runStream(Transport.pollJob(job.id, run.controller.signal), null, run);
+    } finally {
+      if (Store.state.current === run) Store.set({ current: null });
+      this.setBusy(false);
+    }
+    return true;
   },
   async runItem(item) {
     this.lastItem = item;
@@ -1066,7 +1128,41 @@ Bus.on('sample', a => Controller.sample(a.kind));
 Bus.on('interrupt', a => Controller.interrupt(a.el.dataset.id));
 Bus.on('queue-delete', a => Controller.deleteQueue(a.el.dataset.id));
 Bus.on('queue-edit', a => Controller.editQueue(a.el.dataset.id));
-Bus.on('new', () => Controller.newCheck());
+Bus.on('new', () => { setDrawer(false); Controller.newCheck(); });
+function setDrawer(open) {
+  document.body.classList.toggle('drawer-open', open);
+  const scrim = $('#drawerScrim');
+  if (open) { scrim.hidden = false; requestAnimationFrame(() => document.body.classList.add('drawer-open')); }
+  else setTimeout(() => { if (!document.body.classList.contains('drawer-open')) scrim.hidden = true; }, 300);
+  const btn = $('#historyBtn'); if (btn) btn.setAttribute('aria-expanded', String(open));
+  if (open) $('.drawerclose').focus({ preventScroll: true });
+}
+Bus.on('open-history', () => setDrawer(true));
+Bus.on('close-history', () => setDrawer(false));
+Bus.on('open-history-item', a => {
+  const h = Store.state.history[+a.index]; if (!h) return;
+  setDrawer(false);
+  if (h.decision === 'RUNNING' && h.jobId) { Controller.resumeJob({ id: h.jobId, name: h.name, at: h.at }); return; }
+  $('#empty').style.display = 'none';
+  const v = h.verdict || {};
+  const cls = h.decision === 'FAIL' ? 'fail' : h.decision === 'PASS' ? 'pass' : 'esc';
+  const d = v.dissection || {};
+  Render.agent(`<div class="focal"><span class="verdictword ${cls}">${esc(h.decision)}.</span> ${esc(v.focal || h.name)}</div>
+    ${(v.proof && v.proof.length) ? Render.proof(v.proof) : ''}
+    ${v.reasoning ? `<p class="body why">${esc(v.reasoning)}</p>` : ''}
+    ${(d.fix || []).length && h.decision !== 'PASS' ? `<div class="dissect"><div class="keepfix"><div class="dsec fix"><h3>Fix</h3><ul>${d.fix.map(f => `<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul></div></div></div>` : ''}
+    ${(d.keep || []).length ? `<div class="dissect"><div class="keepfix"><div class="dsec keep"><h3>Keep</h3><ul>${d.keep.map(k => `<li>${esc(k)}</li>`).join('')}</ul></div></div></div>` : ''}
+    ${v.scope_note ? `<p class="scopenote">${esc(v.scope_note)}</p>` : ''}
+    <div class="actions"><button class="primary" data-action="new">New check</button></div>`);
+});
+const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+function closeAnimated(el, ms = 220) {
+  if (!el || el.hidden || el.classList.contains('closing')) return;
+  if (reducedMotion()) { el.hidden = true; return; }
+  el.classList.add('closing');
+  setTimeout(() => { el.hidden = true; el.classList.remove('closing'); }, ms);
+}
+function openAnimated(el) { el.classList.remove('closing'); el.hidden = false; }
 Bus.on('approve', () => Controller.approve());
 Bus.on('approve-live', a => { a.el.textContent = 'Repair approved'; a.el.disabled = true;
   const id = Render.lastFixId;
@@ -1199,10 +1295,11 @@ Bus.on('delete-shared', async a => {
     a.el.disabled = false; a.el.textContent = 'Delete failed, try again';
   }
 });
-Bus.on('close-lessons', () => { $('#lessonsModal').hidden = true; });
+Bus.on('close-lessons', () => closeAnimated($('#lessonsModal')));
 Bus.on('show-lessons', async () => {
+  setDrawer(false);
   const modal = $('#lessonsModal');
-  modal.hidden = false;
+  openAnimated(modal);
   $('#lessonsBody').innerHTML = '<p class="body">Counting mistakes...</p>';
   modal.querySelector('.modalclose').focus();
   const local = Learning.localCounts();
@@ -1289,7 +1386,7 @@ function initModelSelectors() {
   const closeAll = except => wraps.forEach(w => {
     if (w === except) return;
     w.classList.remove('open');
-    w.querySelector('.modelmenu').hidden = true;
+    closeAnimated(w.querySelector('.modelmenu'), 180);
     w.querySelector('.modelbtn').setAttribute('aria-expanded', 'false');
   });
   wraps.forEach(w => {
@@ -1312,9 +1409,9 @@ function initModelSelectors() {
     });
     btn.addEventListener('click', e => {
       e.stopPropagation();
-      const open = menu.hidden;
+      const open = menu.hidden || menu.classList.contains('closing');
       closeAll(w);
-      menu.hidden = !open;
+      if (open) openAnimated(menu); else closeAnimated(menu, 180);
       w.classList.toggle('open', open);
       btn.setAttribute('aria-expanded', String(open));
     });
@@ -1327,17 +1424,18 @@ function initModelSelectors() {
 initModelSelectors();
 const plusWrap = $('#plusWrap'), plusBtn = $('#plusBtn'), plusMenu = $('#plusMenu');
 function setPlus(open) {
-  plusMenu.hidden = !open;
+  if (open) openAnimated(plusMenu); else closeAnimated(plusMenu, 180);
   plusWrap.classList.toggle('open', open);
   plusBtn.setAttribute('aria-expanded', String(open));
 }
-plusBtn.addEventListener('click', e => { e.stopPropagation(); setPlus(plusMenu.hidden); });
+plusBtn.addEventListener('click', e => { e.stopPropagation(); setPlus(plusMenu.hidden || plusMenu.classList.contains('closing')); });
 document.addEventListener('click', e => { if (!plusWrap.contains(e.target)) setPlus(false); });
-$('#lessonsModal').addEventListener('click', e => { if (e.target.id === 'lessonsModal') e.target.hidden = true; });
+$('#lessonsModal').addEventListener('click', e => { if (e.target.id === 'lessonsModal') closeAnimated(e.target); });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   setPlus(false);
-  $('#lessonsModal').hidden = true;
+  setDrawer(false);
+  closeAnimated($('#lessonsModal'));
 });
 Bus.on('pick-image', () => { setPlus(false); $('#imgInput').click(); });
 Bus.on('pick-code', () => { setPlus(false); $('#codeInput').click(); });
@@ -1391,16 +1489,13 @@ function syncSendBtn() {
 $('#input').addEventListener('input', syncSendBtn);
 $('#composer').addEventListener('submit', e => { e.preventDefault(); Controller.sendMessage(); });
 Render.history(Store.state.history);
-// Reconnect to a background job left running when the browser closed.
-{
-  const jobId = Persistence.loadJob();
-  if (jobId) {
-    const run = { id: 'resume', controller: new AbortController(), interrupted: false };
-    Store.set({ current: run });
-    Controller.runStream(Transport.pollJob(jobId, run.controller.signal), null, run)
-      .finally(() => { Store.set({ current: null }); Controller.setBusy(false); });
-  }
-}
+// Reconnect to a background job left running when Safari was
+// backgrounded or closed; resume again whenever the page returns.
+Controller.resumeJob(Persistence.loadJob());
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) Controller.resumeJob(Persistence.loadJob());
+});
+window.addEventListener('pageshow', () => Controller.resumeJob(Persistence.loadJob()));
 // Queued shared cases retry when the app opens and when connection returns.
 Learning.flushQueue();
 window.addEventListener('online', () => Learning.flushQueue());

@@ -2,7 +2,7 @@
 <meta name="description" content="Send a screen or code. Open UI Agent checks it against the Joe Tao v1 standard and shows the evidence before any repair.">
 <link rel="stylesheet" href="/app.css"></head><body>
 <div class="app">
-<aside class="side" aria-label="History">
+<aside class="side" id="side" aria-label="History"><button type="button" class="drawerclose" data-action="close-history" aria-label="Close history">×</button>
 <div class="brandrow"><span class="matrix headmatrix" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div><div class="modelwrap"><button type="button" class="modelbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Model: Auto, best first"><span class="modelbrand">Open UI Agent</span><span class="modelactive" aria-hidden="true">Auto</span><svg class="modelchev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="modelmenu" role="listbox" aria-label="Select model" hidden></div></div><div class="std">Standard Joe Tao v1</div></div></div>
 <button class="newcheck" data-action="new">New check</button>
 <button class="ghost" data-action="show-lessons" style="text-align:left">Lessons</button>
@@ -10,7 +10,7 @@
 <p class="sidefoot">Desktop or mobile, I check the screen as submitted. Other screens are not judged.</p>
 </aside>
 <main class="main">
-<header class="topbar"><span class="matrix headmatrix" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div><div class="modelwrap"><button type="button" class="modelbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Model: Auto, best first"><span class="modelbrand">Open UI Agent</span><span class="modelactive" aria-hidden="true">Auto</span><svg class="modelchev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="modelmenu" role="listbox" aria-label="Select model" hidden></div></div><div class="std">Standard Joe Tao v1</div></div><div class="sp"></div><button class="ghost" data-action="show-lessons">Lessons</button><button class="newcheck" data-action="new">New check</button></header>
+<header class="topbar"><span class="matrix headmatrix" aria-hidden="true"><i></i><i></i><i></i><i></i></span><div><div class="modelwrap"><button type="button" class="modelbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Model: Auto, best first"><span class="modelbrand">Open UI Agent</span><span class="modelactive" aria-hidden="true">Auto</span><svg class="modelchev" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="m6 9 6 6 6-6"/></svg></button><div class="modelmenu" role="listbox" aria-label="Select model" hidden></div></div><div class="std">Standard Joe Tao v1</div></div><div class="sp"></div><button class="ghost" data-action="open-history" aria-haspopup="true" aria-expanded="false" id="historyBtn">History</button><button class="newcheck" data-action="new">New check</button></header>
 <div class="thread" id="thread"><div class="col">
 <section id="empty">
 <p class="opening">Upload a screen. I will check it and show the evidence.</p>
@@ -43,6 +43,7 @@ Your file is sent to run the check. You approve any repair before it is sent.</p
 <input type="file" id="codeInput" accept=".html,.css,.js,.jsx,.ts,.tsx,.json,.zip" multiple hidden>
 </form></div></div>
 </main></div>
+<button type="button" class="drawerscrim" id="drawerScrim" data-action="close-history" aria-label="Close history" hidden></button>
 <div class="modaloverlay" id="lessonsModal" hidden>
 <div class="modalsheet" role="dialog" aria-modal="true" aria-labelledby="lessonsTitle">
 <div class="modalhead"><div class="focal" id="lessonsTitle">Lessons</div><button type="button" class="modalclose" data-action="close-lessons" aria-label="Close lessons">×</button></div>

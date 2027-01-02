@@ -1119,5 +1119,21 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appJs.includes('<div class="keepfix">'), 'keepfix plain, no decision weight change');
   assert.ok(!appCss.includes('.keepfix.pass'), 'PASS Keep weight change reverted');
   assert.ok(!/\.(verdictword|focal|proof b|dsec h3)\{[^}]*font-weight:700/.test(appCss), 'no 700 in verdict type');
+  // Chat history drawer on mobile, modal exit animation, equal
+  // onboarding upload buttons, brand left-aligned without matrix.
+  assert.ok(appJs.includes("data-action=\"open-history-item\""), 'history rows open stored verdict');
+  assert.ok(appJs.includes('slimVerdict(ev.verdict)'), 'history stores slim verdict snapshot');
+  assert.ok(appCss.includes('body.drawer-open .side{transform:none}'), 'mobile history drawer slides in');
+  assert.ok(appCss.includes('transition:transform 320ms cubic-bezier(.22,1,.36,1)'), 'drawer smooth transition');
+  assert.ok(appCss.includes('.modaloverlay.closing .modalsheet{animation:sheetout 220ms'), 'modal exit animation');
+  assert.ok(appJs.includes("closeAnimated($('#lessonsModal'))"), 'lessons modal closes animated');
+  assert.ok(appCss.includes('.dropzone .ghost{flex:none;width:100%;font-size:16px;height:56px;min-height:56px'), 'onboard secondary same 56 height as primary');
+  assert.ok(appCss.includes('.headmatrix{width:0;'), 'brand left aligned when no thinking icon');
+  assert.ok(appCss.includes('body.busy .headmatrix{width:11px;'), 'matrix expands smoothly when busy');
+  assert.ok(appJs.includes('backgroundProne()'), 'mobile background detection');
+  assert.ok(appJs.includes("fetch('/api/jobs'"), 'mobile defaults to server job');
+  assert.ok(appJs.includes("document.addEventListener('visibilitychange'"), 'visibility resume poll');
+  assert.ok(appJs.includes("decision: 'RUNNING'"), 'history shows running check');
+  assert.ok(appJs.includes('Controller.resumeJob(Persistence.loadJob())'), 'history/load restores running check');
   console.log('verdict format validation tests passed');
 }
