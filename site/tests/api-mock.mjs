@@ -557,7 +557,7 @@ console.log('server job tests passed');
   const { EVAL_CASES } = await import('../functions/_lib/eval-cases.mjs');
   // Registry covers all 33 rules, each with tokens, blocks, tests.
   const RULE_REGISTRY = JSON.parse(readFileSync(['../../rules/registry.json','../../open-ui-agent-origin/rules/registry.json'].map((f)=>new URL(f, import.meta.url)).find((u)=>{try{readFileSync(u);return true}catch{return false}}), 'utf8')).rules;
-  assert.equal(RULE_REGISTRY.length, 34);
+  assert.equal(RULE_REGISTRY.length, 35);
   for (const r of RULE_REGISTRY) {
     assert.ok(r.tokens.length && r.promptBlocks.length && r.tests.length, r.id);
     if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate.id || r.gate], r.id);
@@ -609,9 +609,9 @@ console.log('server job tests passed');
   assert.ok(!selectRulePacks({ ctx: landing }).map(p => p.id).includes('taste'));
   assert.ok(!selectRulePacks({ ctx: dash }).map(p => p.id).includes('taste'));
   assert.ok(assembleRepairPrompt(landing).trimEnd().endsWith('before calling it done.'));
-  assert.ok(assembleRepairPrompt(landing).includes('Final taste pass, apply last'));
-  assert.ok(!assembleRepairPrompt(dash).includes('Final taste pass'));
-  assert.ok(!assembleCritiquePrompt(landing).includes('Final taste pass'));
+  assert.ok(assembleRepairPrompt(landing).includes('Designer discipline, taste'));
+  assert.ok(!assembleRepairPrompt(dash).includes('Designer discipline, taste'));
+  assert.ok(!assembleCritiquePrompt(landing).includes('Designer discipline, taste'));
   // Taste contradiction deleted everywhere.
   assert.ok(!JSON.stringify(RULE_PACKS).includes('first sentence is the decision'));
   // Conditional assembly: landing critique has no workbench block,
@@ -1692,4 +1692,49 @@ console.log('scroll jank assertions passed');
       'Bearer visitor-openai-key-123');
   } finally { globalThis.fetch = rf; resetProviderLimits(); }
   console.log('byok repair tests passed');
+}
+
+// UI-fix manifest (rule 35): dense packet, sector designer, referee after.
+{
+  const { buildDensePacket, renderDesignerBrief, sectorForContext } =
+    await import('../functions/_lib/ui-fix-manifest.mjs');
+  const { classifyScreenContext } =
+    await import('../functions/_lib/rule-registry.mjs');
+  const { assembleRepairPrompt } = await import('../functions/api/chat.js');
+  const verdict = { scope: 'Desktop', fix_text: 'Review 12 candidates',
+    viewport: { width: 1440, height: 900 },
+    inventory: { app: 'Admin', layout: 'bento card grid, chart row',
+      palette: { accent: '#b45309' }, charts: 2, tables: 0,
+      regions: [{ name: 'Queue', purpose: 'decision', items: ['12 candidates'] }],
+      unread: ['footer totals'] },
+    dissection: { brief: { user: 'sole operator', job: 'decide what needs me',
+        desired_next_step: 'review candidates', confidence: { user: 'high' } },
+      ideal_outcome: { status_quo: 'now', happy: 'ideal' },
+      keep: ['12 candidates'], fix: [{ element: '12 candidates', cause: 'buried' }],
+      human_input: '' } };
+  const dashCtx = classifyScreenContext({ scope: 'Desktop', isDashboard: true,
+    inventory: verdict.inventory, hasImage: true });
+  const packet = buildDensePacket(verdict, dashCtx);
+  assert.equal(packet.sector, 'dashboard');
+  assert.equal(packet.prescribed_solution, null);
+  assert.ok(!('layout' in packet.inventory), 'previous arrangement not handed over');
+  assert.ok(packet.missing_inputs.join(' ').includes('Unread, not invented'));
+  assert.ok(packet.honesty_limits.join(' ').includes('No invented proof'));
+  assert.equal(packet.mental_model.decision, 'Review 12 candidates');
+  const briefText = renderDesignerBrief(packet);
+  assert.ok(briefText.includes('composition, sequence'));
+  assert.ok(briefText.includes('your decision'));
+  assert.ok(briefText.includes('referee checks'));
+  assert.ok(!/use a (card|bento|bar chart|donut)/i.test(briefText),
+    'packet brief prescribes no container or chart technique');
+  const landingCtx = classifyScreenContext({ scope: 'Desktop', isDashboard: false,
+    isLanding: true, inventory: { regions: [{ name: 'Hero', items: ['Start'] }], charts: 0, tables: 0 },
+    hasImage: true });
+  assert.equal(sectorForContext(landingCtx), 'landing');
+  assert.ok(renderDesignerBrief(buildDensePacket(verdict, landingCtx))
+    .includes('never greyscale'));
+  assert.ok(assembleRepairPrompt(landingCtx).includes('Designer discipline, taste'));
+  assert.ok(!assembleRepairPrompt(landingCtx).includes('Final taste pass'));
+  assert.ok(!assembleRepairPrompt(dashCtx).includes('Designer discipline, taste'));
+  console.log('ui-fix manifest tests passed');
 }

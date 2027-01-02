@@ -35,11 +35,12 @@ export function assembleRepairPrompt(ctx, promotedLessons = []) {
   if (ctx?.isLanding) extras.push(LANDING_REPAIR_EXTRA);
   if (ctx?.scope === 'Mobile' || ctx?.scope === 'Tablet') extras.push(MOBILE_REPAIR_EXTRA);
   if (ctx?.hasForm) extras.push(FORM_REPAIR_EXTRA);
-  // Landing final taste pass goes last, after core rules, builder
-  // mechanics and lessons: art direction on top of a correct repair,
-  // never a substitute for it. Dashboard/mobile/form repairs get none.
+  // UI-fix manifest (rule 35): the designer stage designs from the
+  // dense packet in the brief, blinded to the previous layout and to
+  // the referee gates. Landing taste is the designer discipline, not
+  // a final polish on an already-decided page.
   const tasteFinal = ctx?.isLanding
-    ? `\nFinal taste pass, apply last (distilled from taste-skill, MIT, Leonxlnx; Joe rules above win):\n${RULE_PACKS.taste.rules.map((r) => `- ${r}`).join('\n')}`
+    ? `\nDesigner discipline, taste and art direction (distilled from taste-skill, MIT, Leonxlnx; Joe rules and honesty win):\n${RULE_PACKS.taste.rules.map((r) => `- ${r}`).join('\n')}`
     : '';
   return `${REPAIR_BASE}\n${assemblePromptBlocks(ctx)}${extras.length ? '\n' + extras.join('\n') : ''}${promotedPromptBlock(promotedLessons)}${tasteFinal}`;
 }

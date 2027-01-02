@@ -15,6 +15,8 @@ import { sanitizeFixHtml, normalizeRepairHtml, checkFixContrast, sanitizeInvento
 import { PROMPT_VERSION } from './learning.mjs';
 import { classifyScreenContext, promptBlocksForContext }
   from './rule-registry.mjs';
+import { buildDensePacket, renderDesignerBrief }
+  from './ui-fix-manifest.mjs';
 
 export function parseVerdict(text, scopeHint) {
   const cleaned = text.replace(/^```(?:json)?/m, '').replace(/```$/m, '').trim();
@@ -527,7 +529,13 @@ export async function buildRepair({ apiKey, glmKey = null, providers = null, key
     verdict.rule_blocks = promptBlocksForContext(repairCtx);
     const repairSystem = assembleRepairPrompt(repairCtx, promotedLessons);
     const vp = verdict.viewport;
+    // UI-fix manifest: break at peak density. The designer stage
+    // gets the dense packet (facts and judgement, prescribed
+    // solution null), not a compressed already-decided brief.
+    const packet = buildDensePacket(verdict, repairCtx);
+    verdict.ui_fix_packet = packet;
     const repairBrief = [
+      renderDesignerBrief(packet),
       `Scope: ${verdict.scope}. ${verdict.scope_note}`,
       `Viewport fidelity: submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}, submitted aspect ${vp.submitted_aspect || 'unknown'}. Repair frame exactly ${vp.width}x${vp.height}, aspect ${vp.aspect}. Root declares data-viewport="${vp.width}x${vp.height}", CSS width ${vp.width}px, min-height ${vp.height}px. Wrong ratio is critical.`,
       'Completeness checklist, every item must appear or be marked unread/human-input:',
@@ -541,8 +549,8 @@ export async function buildRepair({ apiKey, glmKey = null, providers = null, key
       ]),
       `Main fix: ${verdict.fix_text}`,
       `Inventory of submitted screen: ${JSON.stringify(verdict.inventory || {})}`,
-      verdict.dissection ? `Dissection: brief ${JSON.stringify(verdict.dissection.brief||{})} ideal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} keep first ${JSON.stringify(verdict.dissection.keep||[])} then fixes ${JSON.stringify(verdict.dissection.fix||[])} Greyscale lightness only, red error only, brand last.` : '',
-      codeText ? `Original code (preserve structure and content, fix only failures):\n${codeText.slice(0, 30000)}` : '',
+      verdict.dissection && repairCtx.isDashboard ? 'Dashboard sector: greyscale lightness hierarchy, red error only, brand last; kept elements first, then fixes, both named in the packet.' : '',
+      codeText ? `Original code as content source only (labels, values, controls); its arrangement is not a template to copy:\n${codeText.slice(0, 30000)}` : '',
     ].filter(Boolean).join('\n');
     let failures = [];
     let timedOut = false;
