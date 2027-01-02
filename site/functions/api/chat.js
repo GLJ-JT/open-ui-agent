@@ -91,7 +91,7 @@ Predict the user gaze element by element. This is a prediction from layout, size
 Context awareness: right response at right time, right UI element at right position, user always in control, dashboard or chatbot is not always the best format.
 Trust: can I get out, is this worth my effort, what do I do now.
 Visual grouping, hierarchy, uniform gaps, flat minimal yet interactive smooth.
-Floor is the joetao.me portfolio UI. One answer at a time, comprehensive in one screen, simple contextual copy, high affordance. Business sense: does this screen help the user decide and act, or does it decorate. A dashboard that only reports health with equal weight cards and no ranked decision or next action fails, even when it looks clean. Forecast numbers must be honest, never present a commit or best case as covering a target it does not cover. Plain essence, no slop, no tiny dot separated text, no meaningless eyebrows, dividers, shadows or outlines that do no job.
+Floor is the joetao.me portfolio UI. One answer at a time, comprehensive in one screen, simple contextual copy, high affordance. Business sense: does this screen help the user decide and act, or does it decorate. A dashboard that only reports health with equal weight cards and no ranked decision or next action fails, even when it looks clean. A dashboard is a workbench, not a report: analysis sentences, validation essays and verdict banners as body copy fail; the decision must be shown by ranking, size, position and state, with charts and tables kept as charts and tables, never replaced by prose. Forecast numbers must be honest, never present a commit or best case as covering a target it does not cover. Plain essence, no slop, no tiny dot separated text, no meaningless eyebrows, dividers, shadows or outlines that do no job.
 Shadow rule: flat surfaces in the page flow, cards, rows and panels, get no shadow; grouping and background step do the job. Shadow is only for surfaces that float above the page: menu, modal sheet, composer, toast, attachment chip. A dirty shadow fails plainly: one single layer with a big blur and strong opacity, grey instead of ink tinted, halo bleeding on all four sides, or shadow doing decoration on a flat card. Name it in evidence when you see it, including measured dirty_shadows in code facts. A clean shadow is layered and barely noticed: hairline edge, tight contact layer, penumbra, wide faint ambient, vertical offset only, negative spread, low opacity falling as blur grows. One primary action maximum, one focal point; demote other actions to very subtle elements.
 Your critique is reasoned thinking, not a binary answer. Dashboard dissection may carry a score only as a before/after comparison under the same rubric and model standard, tied to the predicted gaze journey and desired outcome, never as a substitute for reasoning and never as a standalone grade. Measured checks are supporting evidence only.
 Scope rule, critical: judge only the submitted screen. Infer its surface from aspect ratio and layout: Desktop, Mobile, Tablet, or Unknown. A desktop dashboard is desktop only: sidebar, dense KPI rows and mouse sized targets are allowed there, never fail it for mobile touch size, mobile overflow or needing a drawer unless the user explicitly asks about responsive or mobile. A mobile screen is mobile only: never fail it for lacking desktop density, sidebar or multi column layout. Evidence must cite only what is visible on the submitted screen. If the surface is genuinely ambiguous and the judgement depends on it, ESCALATE with a scope question, do not assume another screen exists or fails.
@@ -107,10 +107,10 @@ const VERDICT_SHAPE = `Return JSON only, no markdown fences, exact shape:
 "fix_text":"the main fix in one sentence",
 "inventory":{"app":"product name as shown","layout":"regions in order, e.g. left sidebar, main column with alert banner, metric row, two list panels",
 "palette":{"bg":"#hex page background","surface":"#hex card surface","text":"#hex main text","muted":"#hex secondary text","accent":"#hex brand accent"},
-"regions":[{"name":"Sidebar","items":["exact nav label","exact nav label"]},
+"charts":0,"tables":0,"regions":[{"name":"Sidebar","items":["exact nav label","exact nav label"]},
 {"name":"Metric cards","items":["22 Models","57 Versions"]},
 {"name":"Recent trainings","items":["exact row label and values"]}]}
-You do NOT write the repair HTML. A separate repair model builds it from your inventory, so the inventory must be faithful and complete: every visible region, nav item, heading, metric value and label, alert text and list row, transcribed exactly, plus sampled palette hex values. Keep regions to 8, items per region to 12. For PASS or ESCALATE, inventory may be empty object.
+You do NOT write the repair HTML. A separate repair model builds it from your inventory, so the inventory must be faithful and complete: every visible region, nav item, heading, metric value and label, alert text and list row, transcribed exactly, plus sampled palette hex values. Keep regions to 14, items per region to 16, enough for every metric, table column and value on a full dashboard. charts and tables are the exact counts of chart and table sections on screen. For PASS or ESCALATE, inventory may be empty object.
 FAIL means a real user would hesitate, misread or fail. PASS means one clear action, readable, no competing focal points. ESCALATE means intent is genuinely unclear and a person must decide. Proof values must come from what you can see or the measured facts given, never invented numbers. Plain human copy, no slop, no aphorisms.`;
 
 
@@ -133,9 +133,9 @@ export function lowConfidenceBriefFields(brief) {
   const c = brief?.confidence && typeof brief.confidence === 'object' ? brief.confidence : {};
   return BRIEF_CORE_FIELDS.filter((f) => String(c[f] || '').toLowerCase() === 'low');
 }
-export const INVENTORY_SHAPE = `Read the screen section by section, no sequence, do not judge. Return ONLY this JSON, short fields, max 8 regions, max 6 items each, purpose max 12 words:
-{"is_dashboard":true,"brand":"","industry":"sales operations","scope":"Desktop","inventory":{"app":"Sales Analysis Dashboard","layout":"header, KPI row, chart grid","palette":{"bg":"#2a0a4a","surface":"#3d1470","text":"#ffffff","muted":"#cbb8e8","accent":"#a855f7"},"regions":[{"name":"Header","purpose":"title and year filter","items":["Sales Analysis Dashboard","Filter by year 2011-2016"]},{"name":"KPI row","purpose":"headline health metrics","items":["Quarterly Rev Growth -94.34% CRITICAL"]}],"unread":["small scatter labels unread"]}}
-Transcribe labels/stats exactly. Cover Left panel, header, each bento section. Blurred/cropped/too small goes in unread, never guessed. Inferred purpose labelled inferred.`;
+export const INVENTORY_SHAPE = `Read the screen section by section, no sequence, do not judge. Return ONLY this JSON, short fields, max 14 regions, max 16 items each, purpose max 12 words, items short exact labels/values:
+{"is_dashboard":true,"brand":"","industry":"sales operations","scope":"Desktop","inventory":{"app":"Sales Analysis Dashboard","layout":"header, KPI row, chart grid","palette":{"bg":"#2a0a4a","surface":"#3d1470","text":"#ffffff","muted":"#cbb8e8","accent":"#a855f7"},"charts":3,"tables":1,"regions":[{"name":"Header","purpose":"title and year filter","items":["Sales Analysis Dashboard","Filter by year 2011-2016"]},{"name":"KPI row","purpose":"headline health metrics","items":["Quarterly Rev Growth -94.34% CRITICAL"]}],"unread":["small scatter labels unread"]}}
+Transcribe labels/stats exactly, every metric value, every table column name and row value, every filter option and primary action label. charts/tables count every chart and table section; copy never replaces them later. Cover Left panel, header, each bento section. Blurred/cropped/too small goes in unread, never guessed. Inferred purpose labelled inferred.`;
 export const BLINDED_BRIEF_SHAPE = `You write a product brief blind. You have NOT seen any UI, screen, copy or layout, and must not invent any. From industry/brand/category alone return JSON only:
 {"user":"who uses this in their job","job":"what they are trying to get done","biggest_interest":"what they care about most","current_step":"where they are in the business operation when they open this","desired_next_step":"what they want to do next after getting what they need","likely_interactions":["what they would click, filter, drill into, write or send"],"business_goal":"what the business gains when this works",
 "confidence":{"user":"high|medium|low","job":"high|medium|low","biggest_interest":"high|medium|low","current_step":"high|medium|low","desired_next_step":"high|medium|low","business_goal":"high|medium|low"},
@@ -152,12 +152,12 @@ export const SYNTHESIS_SHAPE = `You synthesise DATA (screen inventory) with CONT
 "keep":["objective element that holds the score up, with why"],
 "fix":[{"element":"exact element","cause":"why it drags score down","change":"specific change"}],
 "human_input":"empty, or where professional human input is needed"}
-Score total is sum of breakdown, 0-100, earned from predicted gaze journey alignment, not decoration. The five breakdown parts are the fixed rubric: the repair is rescored on exactly these parts under the same model standard, and only the before/after difference means anything. Gaze, alertness, time and subjective states are predictions, label them as such, never as measurements. If brief confidence is low on user, job or desired_next_step, decision is ESCALATE and focal is the question a human must answer. Keep elements stay in repair. Fix gaps only. Scope: desktop supplied, desktop only; mobile supplied, mobile only.`;
+Score total is sum of breakdown, 0-100, earned from predicted gaze journey alignment, not decoration. The five breakdown parts are the fixed rubric: the repair is rescored on exactly these parts under the same model standard, and only the before/after difference means anything. Gaze, alertness, time and subjective states are predictions, label them as such, never as measurements. If brief confidence is low on user, job or desired_next_step, decision is ESCALATE and focal is the question a human must answer. Keep elements stay in repair. Fix gaps only. Inventory may be empty object here; the stage inventory is canonical and kept for repair. Scope: desktop supplied, desktop only; mobile supplied, mobile only.`;
 export const RESCORE_SHAPE = `You rescore a greyscale repair HTML under the SAME rubric and model standard as the before score. The before breakdown parts are given; score exactly those parts, same names, same max, no new parts, no easier standard. Predicted gaze only, never measured. Return JSON only:
 {"breakdown":[{"part":"same part name as before","points":0,"max":20,"why":"objective cause"}],
-"critical_issues":["issue that alone blocks use: unreadable text, no primary action, wrong scope, invented content, broken hierarchy"],
+"critical_issues":["issue that alone blocks use: unreadable text, no primary action, wrong scope, invented content, broken hierarchy, wrong aspect or frame size vs submitted screen, report copy (analysis sentences, validation essay, verdict banner, paragraph over 12 words), missing section, metric, table column or value from inventory, dead primary action or dead filter with no selected/hover/focus state or a filter faking live results, chart or table replaced by prose or dropped"],
 "gaps":["specific remaining gap"],"human_input":"empty or what a professional must decide"}
-Judge lightness hierarchy only, colour is brand applied last, red only for error. One focal point, one primary action, kept elements present, fixes applied, direct labels. There is no absolute pass mark: pass is decided outside you as improvement of at least 15 over the before total with no critical issue.`;
+Judge lightness hierarchy only, colour is brand applied last, red only for error. One focal point, one primary action, kept elements present, fixes applied, direct labels. It is a workbench, not a report: decision shown by ranking, size, position and state. Copy budget: header and filter labels, KPI label/value/delta, chart title/axis/direct labels, one short alert line maximum, no paragraph over 12 words. Every inventory section, metric and table column present or marked unread/human-input; chart and table count preserved. Filters, drilldown and selection show selected/hover/focus states and are labelled preview honestly, never faked as working. There is no absolute pass mark: pass is decided outside you as improvement of at least 15 over the before total with no critical issue.`;
 // Repair is a separate generation from critique: vision model judges and
 // inventories, a stronger text model rebuilds. One call doing both
 // squeezed the HTML into the critique output cap and produced summaries
@@ -165,6 +165,11 @@ Judge lightness hierarchy only, colour is brand applied last, red only for error
 const REPAIR_SHAPE = `You are the repair builder for Open UI Agent. You receive a critique and a faithful inventory of the submitted screen. Return JSON only: {"fix_html":"complete standalone HTML document"}
 Rebuild the SAME screen and content: same regions, headings, metrics, lists, labels and values from inventory. Dashboard dissection repair is greyscale-first in two steps: first place the kept/ok elements, then apply the named fixes. Design with lightness only, white/grey/ink surfaces, red only for error or critical state; brand colour is applied last and is NOT in this preview. Non-dashboard repair keeps brand palette character. Change only what evidence and fix list name, plus minimum hierarchy for one focal point and one primary action. Never replace the screen with a summary, critique card, wireframe or simplified version. Never convert desktop to mobile or mobile to desktop.
 Complete document: <!doctype html>, meta viewport, all CSS in one inline <style>, font-family "Plus Jakarta Sans",system-ui,sans-serif on body and font:inherit on button,input,textarea,select (the preview shell loads Plus Jakarta Sans, do not add @font-face or font links), no scripts, no external assets, images or links. Up to 16000 chars, use the budget for real layout detail.
+Viewport fidelity, mandatory: the brief gives the exact repair frame, submitted width, height and aspect. Desktop frame is 1440 wide at the submitted ratio (1440x900 when no ratio was submitted), mobile frame is 390x844. Design for exactly that frame, one screen, same scope, never a different ratio. Root element declares it exactly, e.g. <main class="app" data-viewport="1440x900"> with CSS .app{width:1440px;min-height:900px}. A deterministic gate rejects a wrong or undeclared frame.
+Workbench, not report, mandatory for dashboards: no analysis sentences, no validation essays, no verdict banners as dashboard body copy. Show the decision by ranking, size, position and state. Copy budget: header and filter labels, KPI label/value/delta, chart title, axis and direct labels, one short alert line maximum. No paragraph over 12 words inside the dashboard. Anything the critique concluded must become order, emphasis, grouping or state, not a sentence explaining it.
+Preserve all data, mandatory: the brief carries a completeness checklist of every inventory region, metric, table column and value. Every checklist item appears in the repair, or, only when inventory marked it unread, a placeholder labelled unread, human input needed. Never drop, merge away or invent data. A deterministic presence check searches every inventory label and value in your HTML before rescore; missing is critical.
+Chart-first, mandatory: preserve the original chart and table count from inventory. Every chart stays a chart (inline SVG or CSS bars with direct labels), every table stays a table with all columns. Copy never replaces a chart or table.
+Interaction affordance, mandatory: filters, drilldown and selection show their state: one option selected (aria-selected or aria-pressed true, visibly filled), hover and focus-visible styles in CSS, drilldown rows visibly selectable. There are no scripts, so never fake a working filter: do not claim results updated or filtered; the preview shell labels controls as states only.
 Palette contract, mandatory, code contrast-checks your repair and rejects unreadable text: declare :root tokens --bg --surface --text --muted --accent --danger as hex, use only those tokens for colour, body color from --text and background from --bg. Every heading, number, label, link and list item inherits --text or sets an explicit token, never browser default black or blue. Dark --bg or --surface means --text #ffffff or #f5f5f7 and --muted #c7c7cc or lighter. Headings and numbers at least 7:1, body and secondary at least 4.5:1 against the surface behind them. Avoid gradients and translucent surfaces behind text. Button proportion: a full-width primary button on mobile is 56px tall, radius 20px, label 17px weight 500, never a thin strip; any other primary button is at least 48px tall on mobile. Nested corner radius is concentric, outer radius equals inner radius plus the gap, and the inner element keeps its own proportion first.
 Shadow contract, mandatory: flat cards, rows and panels in the page flow get box-shadow:none. Only floating surfaces, menu, modal sheet, composer, toast, chip, lift, and only with layered tokens. Declare --shadow-rgb as the rgb triplet of your --text ink, then exactly these tokens, never a single big blur, never grey, x offset always 0, negative spread keeps falloff under the surface:
 // joe-ui:shadow:start
@@ -506,13 +511,176 @@ function sanitizeInventory(inv) {
       if (/^#[0-9a-f]{3,8}$/i.test(String(inv.palette[k] || ''))) palette[k] = String(inv.palette[k]);
     }
   }
-  const regions = Array.isArray(inv.regions) ? inv.regions.slice(0, 10).map((r) => ({
+  const regions = Array.isArray(inv.regions) ? inv.regions.slice(0, 16).map((r) => ({
     name: str(r?.name, 60), purpose: str(r?.purpose, 240),
-    items: Array.isArray(r?.items) ? r.items.slice(0, 12).map((i) => str(i, 160)) : [],
+    items: Array.isArray(r?.items) ? r.items.slice(0, 20).map((i) => str(i, 200)) : [],
   })).filter((r) => r.name || r.items.length) : [];
   const unread = Array.isArray(inv.unread)
-    ? inv.unread.slice(0, 12).map((u) => str(u, 200)).filter(Boolean) : [];
-  return { app: str(inv.app, 80), layout: str(inv.layout, 300), palette, regions, unread };
+    ? inv.unread.slice(0, 20).map((u) => str(u, 200)).filter(Boolean) : [];
+  const count = (x) => Number.isFinite(Number(x)) && x !== null && x !== ''
+    ? Math.max(0, Math.min(40, Math.round(Number(x)))) : null;
+  return { app: str(inv.app, 80), layout: str(inv.layout, 300), palette, regions, unread,
+    charts: count(inv.charts), tables: count(inv.tables) };
+}
+
+
+// ---- Viewport fidelity + deterministic repair gate --------------------
+// Submitted W/H/aspect travel with the verdict so repair, retry and
+// preview all use the same frame: desktop 1440 wide at the submitted
+// ratio (1440x900 default), mobile 390x844. The gate below is evidence
+// code, not taste: wrong frame, report copy, missing inventory data,
+// dead filter/primary and chart-replaced-by-prose are criticals that
+// block a dissection pass and are fed back into the next rebuild.
+export function repairViewport(scope, submittedWidth, submittedHeight) {
+  const sw = Math.round(Number(submittedWidth) || 0);
+  const sh = Math.round(Number(submittedHeight) || 0);
+  const valid = sw >= 200 && sh >= 200 && sw <= 12000 && sh <= 12000
+    && sw / sh >= 0.2 && sw / sh <= 5;
+  const submittedAspect = valid ? Math.round((sw / sh) * 1000) / 1000 : null;
+  let frameScope = ['Desktop','Mobile','Tablet'].includes(scope) ? scope
+    : valid ? (sw / sh >= 1.15 ? 'Desktop' : sw / sh <= 0.68 ? 'Mobile' : 'Tablet')
+    : 'Desktop';
+  let width, height;
+  if (frameScope === 'Mobile') { width = 390; height = 844; }
+  else if (frameScope === 'Tablet') {
+    if (valid && sw < sh) { width = 768; height = Math.max(900, Math.min(1180, Math.round(768 * sh / sw))); }
+    else { width = 1024; height = valid ? Math.max(640, Math.min(900, Math.round(1024 * sh / sw))) : 768; }
+  } else {
+    width = 1440;
+    height = valid ? Math.max(640, Math.min(1080, Math.round(1440 * sh / sw))) : 900;
+  }
+  return { scope: frameScope, width, height,
+    aspect: Math.round((width / height) * 1000) / 1000,
+    submitted_width: valid ? sw : null, submitted_height: valid ? sh : null,
+    submitted_aspect: submittedAspect };
+}
+export function sanitizeViewport(v, scope) {
+  if (v && typeof v === 'object') {
+    const w = Math.round(Number(v.width) || 0), h = Math.round(Number(v.height) || 0);
+    if (w >= 300 && w <= 2000 && h >= 400 && h <= 1600) {
+      return { scope: ['Desktop','Mobile','Tablet'].includes(v.scope) ? v.scope : (scope || 'Desktop'),
+        width: w, height: h, aspect: Math.round((w / h) * 1000) / 1000,
+        submitted_width: Math.round(Number(v.submitted_width) || 0) || null,
+        submitted_height: Math.round(Number(v.submitted_height) || 0) || null,
+        submitted_aspect: Number(v.submitted_aspect) || null };
+    }
+    return repairViewport(scope || v.scope, v.submitted_width, v.submitted_height);
+  }
+  return repairViewport(scope, 0, 0);
+}
+
+const normText = (x) => String(x || '')
+  .replace(/[−–—]/g, '-').replace(/&amp;/gi, '&').replace(/&lt;/gi, '<')
+  .replace(/&gt;/gi, '>').replace(/&quot;/gi, '"').replace(/&#0?39;|&apos;/gi, "'")
+  .replace(/&nbsp;/gi, ' ').toLowerCase();
+function visibleText(html) {
+  return normText(String(html || '')
+    .replace(/<style[\s\S]*?<\/style\s*>/gi, ' ')
+    .replace(/<script[\s\S]*?<\/script\s*>/gi, ' ')
+    .replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+}
+const STOPWORDS = new Set(['the','and','for','with','from','this','that','per','all','are','was','were','has','have']);
+function itemPresent(item, text, tokens) {
+  const norm = normText(item).replace(/\s+/g, ' ').trim();
+  if (!norm) return true;
+  if (text.includes(norm)) return true;
+  const nums = norm.match(/-?\d[\d,.]*%?/g) || [];
+  const words = (norm.match(/[a-z][a-z-]{2,}/g) || []).filter((w) => !STOPWORDS.has(w));
+  const numOk = nums.every((n) => tokens.has(n) || tokens.has(n.replace(/%$/, '')) || text.includes(n));
+  if (!words.length) return numOk;
+  const hit = words.filter((w) => tokens.has(w) || text.includes(w)).length;
+  return numOk && hit >= Math.ceil(words.length / 2);
+}
+const GENERIC_REGIONS = /^(header|footer|sidebar|left panel|right panel|main|main column|kpi row|metric cards?|metrics?|nav|navigation|top bar|toolbar|content|body|alert banner|banner)$/i;
+export function inventoryChecklist(inventory) {
+  const inv = inventory || {};
+  const lines = [];
+  for (const r of inv.regions || []) {
+    lines.push(`[${r.name || 'Section'}] ${(r.items || []).join(' | ')}`);
+  }
+  if ((inv.unread || []).length)
+    lines.push(`Unread, placeholder labelled unread/human-input only, never invent: ${inv.unread.join(' | ')}`);
+  if (inv.charts != null) lines.push(`Charts to preserve as charts: ${inv.charts}`);
+  if (inv.tables != null) lines.push(`Tables to preserve as tables, all columns: ${inv.tables}`);
+  return lines;
+}
+export function checkRepairDeterministic(html, verdict) {
+  const criticals = [];
+  const src = String(html || '');
+  const text = visibleText(src);
+  const tokens = new Set(text.split(/[^a-z0-9%.-]+/).filter(Boolean));
+  const inv = verdict?.inventory || {};
+  const isDashboard = Boolean(verdict?.dissection) || inv.charts > 0 || inv.tables > 0;
+  // 1. Frame: declared exactly, ratio matches submitted frame.
+  const vp = sanitizeViewport(verdict?.viewport, verdict?.scope);
+  const declared = src.match(/data-viewport\s*=\s*["'](\d{3,4})x(\d{3,4})["']/i);
+  if (!declared) {
+    criticals.push(`Wrong aspect risk: repair frame not declared. Root must declare data-viewport="${vp.width}x${vp.height}" (submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}, aspect ${vp.submitted_aspect || vp.aspect}).`);
+  } else if (Number(declared[1]) !== vp.width || Number(declared[2]) !== vp.height) {
+    criticals.push(`Wrong aspect: repair frame ${declared[1]}x${declared[2]} does not match submitted frame ${vp.width}x${vp.height} (aspect ${vp.aspect}).`);
+  }
+  // 2/3. Workbench not report + copy budget (dashboards).
+  if (isDashboard) {
+    for (const m of src.matchAll(/<p\b[^>]*>([\s\S]*?)<\/p>/gi)) {
+      const words = visibleText(m[1]).split(' ').filter(Boolean);
+      if (words.length > 12) {
+        criticals.push(`Report copy: paragraph over 12 words inside dashboard ("${words.slice(0, 8).join(' ')}..."). Copy budget is labels, KPI label/value/delta, chart labels, one short alert line.`);
+        break;
+      }
+    }
+    const reportPhrase = text.match(/\b(this shows|this indicates|data suggests|in summary|key insight|overall performance|verdict:|recommendation:|analysis:|validation shows|it is clear that|in conclusion)\b/);
+    if (reportPhrase)
+      criticals.push(`Report copy: analysis sentence "${reportPhrase[1]}" as dashboard body copy. Show the decision by ranking, size, position and state.`);
+  }
+  // 4. Preserve all data: every region item present or unread-marked.
+  const unreadNorm = (inv.unread || []).map((u) => normText(u));
+  const missing = [];
+  for (const region of inv.regions || []) {
+    const items = (region.items || []).filter((i) =>
+      !/unread/i.test(i) && !unreadNorm.some((u) => u && normText(i).includes(u.slice(0, 24))));
+    const presentItems = items.filter((i) => itemPresent(i, text, tokens));
+    for (const i of items) if (!itemPresent(i, text, tokens)) missing.push(`${region.name}: ${i}`);
+    if (items.length && presentItems.length === 0)
+      criticals.push(`Missing section: "${region.name}" and all its data are absent from the repair.`);
+    else if (region.name && !GENERIC_REGIONS.test(region.name.trim())
+        && !itemPresent(region.name, text, tokens)
+        && presentItems.length < Math.ceil(items.length / 2))
+      criticals.push(`Missing section: "${region.name}" is absent from the repair.`);
+  }
+  if (missing.length)
+    criticals.push(`Missing data: ${missing.slice(0, 8).join('; ')}${missing.length > 8 ? ` and ${missing.length - 8} more` : ''}. Every inventory metric, table column and value must appear or be marked unread/human-input.`);
+  // 5. Chart-first: original chart/table count preserved.
+  const regionNames = (inv.regions || []).map((r) => r.name || '');
+  const expectedCharts = inv.charts != null ? inv.charts
+    : regionNames.filter((n) => /chart|graph|trend|donut|scatter|histogram/i.test(n)).length;
+  const expectedTables = inv.tables != null ? inv.tables
+    : regionNames.filter((n) => /\btable\b/i.test(n)).length;
+  const svgCanvas = (src.match(/<(svg|canvas)\b/gi) || []).length;
+  const chartClass = (src.match(/class\s*=\s*["'][^"']*(chart|graph|plot|sparkline|donut|bar-chart)[^"']*["']/gi) || []).length;
+  const foundCharts = Math.max(svgCanvas, chartClass);
+  if (expectedCharts > 0 && foundCharts < expectedCharts)
+    criticals.push(`Chart replaced by prose or dropped: inventory has ${expectedCharts} chart(s), repair has ${foundCharts}. Preserve chart count, copy never replaces a chart.`);
+  const foundTables = (src.match(/<table\b|role\s*=\s*["'](table|grid)["']/gi) || []).length;
+  if (expectedTables > 0 && foundTables < expectedTables)
+    criticals.push(`Table replaced by prose or dropped: inventory has ${expectedTables} table(s), repair has ${foundTables}. Preserve tables with all columns.`);
+  // 6. Interaction affordance: selected/hover/focus, never fake live.
+  const hasFilter = /class\s*=\s*["'][^"']*(filter|segment|tabs?|drill)[^"']*["']/i.test(src)
+    || /<(button|select)\b[^>]*>[^<]*(filter|year|date range|drill)/i.test(src)
+    || (inv.regions || []).some((r) => /filter/i.test(`${r.name} ${r.purpose} ${(r.items || []).join(' ')}`));
+  if (hasFilter) {
+    const selected = /aria-(selected|pressed)\s*=\s*["']true["']|class\s*=\s*["'][^"']*\b(selected|active|current|is-on)\b[^"']*["']/i.test(src);
+    const hoverFocus = /:hover/i.test(src) && /:focus/i.test(src);
+    if (!selected || !hoverFocus)
+      criticals.push(`Dead filter: filter/drilldown/selection must show ${!selected ? 'a selected state' : ''}${!selected && !hoverFocus ? ' and ' : ''}${!hoverFocus ? 'hover and focus-visible styles' : ''}. Preview controls show states only, never fake working.`);
+  }
+  if (/\b(results updated|filter applied|showing filtered|now filtered)\b/i.test(text))
+    criticals.push('Dead filter faked as working: repair claims filtered/updated results but has no scripts. Label preview honestly, show states only.');
+  if (/<button\b[^>]*class\s*=\s*["'][^"']*\b(primary|cta)\b[^"']*["'][^>]*\bdisabled\b/i.test(src)
+      || /<button\b[^>]*\bdisabled\b[^>]*class\s*=\s*["'][^"']*\b(primary|cta)\b/i.test(src))
+    criticals.push('Dead primary action: the primary button is disabled.');
+  if (/<a\b[^>]*href\s*=\s*["']#["']/i.test(src))
+    criticals.push('Dead primary action: a link points at "#" and goes nowhere.');
+  return criticals.slice(0, 10);
 }
 
 function parseVerdict(text, scopeHint) {
@@ -589,10 +757,10 @@ export function coerceInventoryStage(j) {
   let raw=inv.regions||inv.sections||inv.areas||j.regions||j.sections||[];
   if(raw&&!Array.isArray(raw)&&typeof raw==='object')
     raw=Object.entries(raw).map(([name,v])=>({name,...(v&&typeof v==='object'?v:{items:[v]})}));
-  const regions=(Array.isArray(raw)?raw:[]).slice(0,10).map((r)=>{
+  const regions=(Array.isArray(raw)?raw:[]).slice(0,16).map((r)=>{
     if(typeof r==='string') return {name:r.slice(0,60),purpose:'',items:[]};
     const itemsRaw=r?.items||r?.elements||r?.labels||r?.children||[];
-    const items=(Array.isArray(itemsRaw)?itemsRaw:[itemsRaw]).slice(0,12).map((i)=>
+    const items=(Array.isArray(itemsRaw)?itemsRaw:[itemsRaw]).slice(0,20).map((i)=>
       typeof i==='string'?i:String(i?.label||i?.name||i?.text||i?.value||'')).filter(Boolean);
     return {name:String(r?.name||r?.title||r?.label||r?.heading||'').slice(0,60),
       purpose:String(r?.purpose||r?.description||r?.function||'').slice(0,240),items};
@@ -605,6 +773,7 @@ export function coerceInventoryStage(j) {
     industry:String(j.industry||inv.industry||j.category||'').slice(0,160),
     scope:String(j.scope||inv.scope||'Unknown'),
     inventory:{app,layout,palette:(inv.palette&&typeof inv.palette==='object')?inv.palette:{},
+      charts:inv.charts??j.charts??null,tables:inv.tables??j.tables??null,
       regions,unread:Array.isArray(inv.unread)?inv.unread:(Array.isArray(j.unread)?j.unread:[])}};
 }
 const clip=(x,n)=>String(x||'').slice(0,n);
@@ -718,8 +887,13 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
   try {
     status('preparing', `Building repair with ${MODEL_LABEL[repairOrder[0]]}`,
       `Same layout and content, only the failing parts change. Stops at ${limitS}s.`);
+    verdict.viewport = sanitizeViewport(verdict.viewport, verdict.scope);
+    const vp = verdict.viewport;
     const repairBrief = [
       `Scope: ${verdict.scope}. ${verdict.scope_note}`,
+      `Viewport fidelity: submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}, submitted aspect ${vp.submitted_aspect || 'unknown'}. Repair frame exactly ${vp.width}x${vp.height}, aspect ${vp.aspect}. Root declares data-viewport="${vp.width}x${vp.height}", CSS width ${vp.width}px, min-height ${vp.height}px. Wrong ratio is critical.`,
+      'Completeness checklist, every item must appear or be marked unread/human-input:',
+      ...inventoryChecklist(verdict.inventory).map((l) => `- ${l}`),
       `Critique focal: ${verdict.focal}`,
       `Reasoning: ${verdict.reasoning}`,
       'Evidence:', ...(verdict.evidence || []).map((e) => `- ${e}`),
@@ -734,9 +908,9 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (remaining() <= minCallMs) { timedOut = true; break; }
       const prompt = attempt === 0 ? repairBrief
-        : repairBrief + '\n\nYour previous repair failed a deterministic contrast check. Exact failing pairs:\n' +
+        : repairBrief + '\n\nYour previous repair failed deterministic checks. Exact failures:\n' +
           failures.map((f) => `- ${f}`).join('\n') +
-          '\nRebuild the same screen fixing exactly these pairs. Dark surfaces need --text #ffffff or #f5f5f7, --muted #c7c7cc or lighter, every element explicit token colour.';
+          '\nRebuild the same screen fixing exactly these failures: exact frame and data-viewport, every checklist item present, chart/table count preserved, no report copy or paragraph over 12 words, filter selected/hover/focus states. Dark surfaces need --text #ffffff or #f5f5f7, --muted #c7c7cc or lighter, every element explicit token colour.';
       let candidate = '';
       for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
         const model = repairOrder[modelIndex];
@@ -773,15 +947,18 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
         break;
       }
       status('checking', 'Checking repair against critique',
-        'Contrast of every text colour against its background');
+        'Frame ratio, completeness, chart count, report copy, contrast');
       const gate = checkFixContrast(candidate);
-      if (gate.ok && verdict.dissection) {
+      // Deterministic criticals before rescore: presence, aspect,
+      // report copy, dead filter/primary, chart replaced by prose.
+      const detCriticals = checkRepairDeterministic(candidate, verdict);
+      if (gate.ok && verdict.dissection && (!detCriticals.length || attempt >= maxAttempts - 1)) {
         status('checking','Rescoring repair, same rubric','Predicted gaze, same parts and standard as before');
         try {
           const before=verdict.dissection.score?.total;
           const rubric=(verdict.dissection.score?.breakdown||[]).map((x)=>({part:x.part,max:x.max}));
           const rs = await callStage({apiKey,status,label:'Rescoring repair',
-            parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
+            parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nFrame ${vp.width}x${vp.height} aspect ${vp.aspect}, submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}. Deterministic criticals already found: ${JSON.stringify(detCriticals)}\nCompleteness checklist:\n${inventoryChecklist(verdict.inventory).join('\n')}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
             system:RESCORE_SHAPE,maxTokens:900,caps:[12000,9000,6000,8000],totalMs:30000,
             preferModel:verdict.dissection.score_standard?.model_id||null,
             validate:(j)=>Array.isArray(j.breakdown)&&j.breakdown.length>0});
@@ -789,7 +966,7 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
             part:clip(x?.part,80),points:Math.max(0,Math.min(Number(x?.max)||20,Number(x?.points)||0)),
             max:Math.max(1,Number(x?.max)||20),why:clip(x?.why,300)})).filter((x)=>x.part);
           const score=Math.max(0,Math.min(100,Math.round(afterBreakdown.reduce((a,x)=>a+x.points,0))));
-          const critical=clipList(rs.json.critical_issues,8,300);
+          const critical=[...new Set([...detCriticals, ...clipList(rs.json.critical_issues,8,300)])].slice(0,10);
           verdict.dissection.repair_score=score;
           verdict.dissection.repair_breakdown=afterBreakdown;
           verdict.dissection.critical_issues=critical;
@@ -809,18 +986,30 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
           }
           if(!passes && !verdict.dissection.human_input)
             verdict.dissection.human_input='Repair did not improve by '+DISSECTION_MIN_IMPROVEMENT+' with no critical issue after 2 iterations. A professional designer must decide: '+([...critical,...clipList(rs.json.gaps,3,200)].join('; ')||'remaining hierarchy gaps');
-        } catch { status('checking','Repair rescore unavailable','Contrast gate passed, score not faked'); }
+        } catch {
+          if (detCriticals.length) {
+            verdict.dissection.critical_issues = detCriticals;
+            if (!verdict.dissection.human_input)
+              verdict.dissection.human_input = 'Deterministic critical issues remain, professional human input needed: ' + detCriticals.join('; ');
+          }
+          status('checking','Repair rescore unavailable','Contrast gate passed, score not faked');
+        }
       }
-      if (gate.ok) {
+      const detBlocks = detCriticals.length > 0
+        && !(verdict.dissection && attempt >= maxAttempts - 1);
+      if (gate.ok && !detBlocks) {
         verdict.fix_html = candidate;
         verdict.repair_status = 'passed';
-        status('checking', 'Repair passed its own check',
-          `${gate.pairs.length} text pairs readable`);
+        status('checking', detCriticals.length
+          ? 'Repair shown with critical issues labelled'
+          : 'Repair passed its own check',
+          detCriticals.length ? detCriticals[0]
+            : `${gate.pairs.length} text pairs readable, frame and data complete`);
         break;
       }
-      failures = gate.failures;
+      failures = [...detCriticals, ...gate.failures];
       status('checking', 'Repair failed its own check',
-        `${failures.length} unreadable text pair${failures.length === 1 ? '' : 's'}${attempt < maxAttempts - 1 && remaining() > rebuildFloorMs ? ', rebuilding' : ''}`);
+        `${failures.length} deterministic failure${failures.length === 1 ? '' : 's'}: ${failures[0] || ''}${attempt < maxAttempts - 1 && remaining() > rebuildFloorMs ? ', rebuilding' : ''}`);
       if (remaining() <= rebuildFloorMs) break;
     }
     if (verdict.repair_status !== 'passed') {
@@ -932,6 +1121,7 @@ export async function onRequestPost({ request, env }) {
           verdict.decision = 'FAIL';
           verdict.inventory = sanitizeInventory(body.verdict.inventory);
           verdict.dissection = sanitizeDissection(body.verdict.dissection);
+          verdict.viewport = sanitizeViewport(body.verdict.viewport, verdict.scope);
           verdict.model = String(body.verdict.model || '').slice(0, 40) || undefined;
           verdict.prompt_version = promptVersion;
           verdict.rule_packs = rulePacks.map((p) => p.id);
@@ -998,7 +1188,7 @@ export async function onRequestPost({ request, env }) {
               validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)})
               .then((r)=>({r}),(error)=>({error}));
             const invStage = await callStage({apiKey,status,preferModel,label:'Reading sections',
-              parts:input, system:INVENTORY_SHAPE, maxTokens:1600,
+              parts:input, system:INVENTORY_SHAPE, maxTokens:2600,
               caps:[20000,14000,9000,12000], totalMs:50000,
               coerce:coerceInventoryStage});
             const inv = invStage.json;
@@ -1062,6 +1252,8 @@ export async function onRequestPost({ request, env }) {
             } catch (fbErr) { lastErr = fbErr; }
           }
         }
+        if (verdict) verdict.viewport = repairViewport(verdict.scope,
+          image ? Number(image.width) || 0 : 0, image ? Number(image.height) || 0 : 0);
         if (verdict && verdict.decision === 'FAIL') {
           // Critique first: the verdict is usable now, repair is a
           // separate bounded stage that updates the same card.

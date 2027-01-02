@@ -581,14 +581,21 @@ const Preview = {
     head.prepend(base);
     return '<!doctype html>\n' + doc.documentElement.outerHTML;
   },
-  frameSize(scope) {
-    return scope === 'Desktop' ? [960, 600]
-      : scope === 'Tablet' ? [768, 900] : [390, 640];
+  // Submitted aspect wins: server verdict.viewport carries the exact
+  // repair frame (desktop 1440 wide at submitted ratio, mobile
+  // 390x844). No hardcoded 960x600 distortion.
+  frameSize(scope, viewport) {
+    const w = Math.round(Number(viewport && viewport.width) || 0);
+    const h = Math.round(Number(viewport && viewport.height) || 0);
+    if (w >= 300 && w <= 2000 && h >= 400 && h <= 1600) return [w, h];
+    return scope === 'Desktop' ? [1440, 900]
+      : scope === 'Tablet' ? [1024, 768] : [390, 844];
   },
-  register(fixHtml, beforeImg, scope) {
+  register(fixHtml, beforeImg, scope, viewport) {
     const id = 'pv' + (++this.seq);
     const doc = this.buildDoc(fixHtml);
-    this.docs.set(id, { doc, beforeImg: beforeImg || null, scope: scope || 'Mobile' });
+    this.docs.set(id, { doc, beforeImg: beforeImg || null,
+      scope: scope || 'Mobile', viewport: viewport || null });
     return id;
   },
   card(id) {
@@ -597,9 +604,9 @@ const Preview = {
       ? `<div class="seg" role="group" aria-label="Before or after">
            <button data-action="preview-toggle" data-id="${id}" data-view="before" aria-pressed="false">Before</button>
            <button data-action="preview-toggle" data-id="${id}" data-view="after" aria-pressed="true">After</button></div>` : '';
-    const [fw, fh] = this.frameSize(entry && entry.scope);
+    const [fw, fh] = this.frameSize(entry && entry.scope, entry && entry.viewport);
     return `<div class="preview" data-preview="${id}">
-      <div class="previewhead"><span class="plabel">Preview, ${(entry && entry.scope || 'Mobile').toLowerCase()}</span>${toggle}</div>
+      <div class="previewhead"><span class="plabel">Preview, ${(entry && entry.scope || 'Mobile').toLowerCase()} ${fw}×${fh}, controls show states, not live</span>${toggle}</div>
       <div class="phonewrap"><div class="phone" data-fw="${fw}" data-fh="${fh}" style="width:${fw}px;height:${fh}px"><iframe title="Fix preview" sandbox="" style="width:${fw}px;height:${fh}px"></iframe></div></div>
     </div>`;
   },
@@ -629,7 +636,7 @@ const Preview = {
     wrap.querySelectorAll('.seg button').forEach(b =>
       b.setAttribute('aria-pressed', String(b.dataset.view === view)));
     const phone = wrap.querySelector('.phone');
-    const [fw, fh] = this.frameSize(entry.scope);
+    const [fw, fh] = this.frameSize(entry.scope, entry.viewport);
     if (view === 'before' && entry.beforeImg) {
       phone.innerHTML = `<img class="before" alt="Your uploaded screen" style="width:${fw}px;height:${fh}px">`;
       phone.querySelector('img').src = entry.beforeImg;
@@ -772,7 +779,7 @@ const Render = {
     if (!t.reduced) await new Promise(r => setTimeout(r, 360));
   },
   fixBlock(v, beforeImg) {
-    const id = Preview.register(v.fix_html, beforeImg, v.scope);
+    const id = Preview.register(v.fix_html, beforeImg, v.scope, v.viewport);
     this.lastFixId = id;
     return `${Preview.card(id)}
       <div class="codewrap" id="code-${id}" hidden><pre>${esc(v.fix_html)}</pre></div>`;

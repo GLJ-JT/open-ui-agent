@@ -182,3 +182,81 @@ assert.deepEqual(modelOrder('gemini-3.8-flash'),
   } finally { globalThis.fetch = rf; }
 }
 console.log('model selection tests passed');
+
+// Manifest/rules/prompt defects: viewport fidelity, workbench not
+// report, copy budget, preserve all data, chart-first, honest filter
+// states, rescore criticals, raised inventory cap.
+const { repairViewport, sanitizeViewport, checkRepairDeterministic,
+  inventoryChecklist } = await import('../functions/api/chat.js');
+// Desktop frame 1440 at submitted ratio; default 1440x900; mobile fixed.
+assert.deepEqual(
+  (({width,height,submitted_aspect})=>({width,height,submitted_aspect}))(repairViewport('Desktop',1920,1080)),
+  {width:1440,height:810,submitted_aspect:1.778});
+assert.equal(repairViewport('Desktop',0,0).height,900);
+assert.deepEqual([repairViewport('Mobile',1170,2532).width,repairViewport('Mobile',1170,2532).height],[390,844]);
+assert.equal(sanitizeViewport({width:1440,height:810,submitted_width:1920,submitted_height:1080},'Desktop').height,810);
+assert.ok(REPAIR_SHAPE.includes('Workbench, not report') && REPAIR_SHAPE.includes('no paragraph over 12 words'.replace('no','No')));
+assert.ok(REPAIR_SHAPE.includes('data-viewport') && REPAIR_SHAPE.includes('390x844'));
+assert.ok(REPAIR_SHAPE.includes('completeness checklist') && REPAIR_SHAPE.includes('Chart-first'));
+assert.ok(REPAIR_SHAPE.includes('never fake a working filter'));
+for (const phrase of ['wrong aspect','report copy','missing section','dead primary','dead filter','chart or table replaced by prose'])
+  assert.ok(RESCORE_SHAPE.toLowerCase().includes(phrase), phrase);
+assert.ok(INVENTORY_SHAPE.includes('max 14 regions, max 16 items'));
+assert.ok(INVENTORY_SHAPE.includes('"charts"') && INVENTORY_SHAPE.includes('table column'));
+// Raised cap survives coerce: 14 regions x 16 items kept, counts kept.
+const big = coerceInventoryStage({is_dashboard:true,inventory:{app:'Sales',charts:3,tables:1,
+  regions:Array.from({length:14},(_,r)=>({name:'Region '+r,
+    items:Array.from({length:16},(_,i)=>`Metric ${r}-${i} ${i}`)}))}});
+assert.equal(big.inventory.regions.length,14);
+assert.equal(big.inventory.regions[0].items.length,16);
+assert.equal(big.inventory.charts,3); assert.equal(big.inventory.tables,1);
+
+const dashVerdict = { scope:'Desktop', dissection:{},
+  viewport:repairViewport('Desktop',1920,1080),
+  inventory:{app:'Sales Analysis Dashboard',charts:2,tables:1,unread:['scatter labels unread'],
+    regions:[
+      {name:'Header',purpose:'title and year filter',items:['Sales Analysis Dashboard','Filter by year 2011-2016']},
+      {name:'KPI row',purpose:'metrics',items:['Quarterly Rev Growth -94.34% CRITICAL','Total Revenue 12.4M']},
+      {name:'Revenue table',purpose:'table',items:['Region','Revenue','Growth','North 4.2M']}]}};
+assert.ok(inventoryChecklist(dashVerdict.inventory).join('\n').includes('Quarterly Rev Growth'));
+const goodRepair = `<!doctype html><html><head><style>
+  .app{width:1440px;min-height:810px}button:hover{background:#eee}button:focus-visible{outline:2px solid #111}
+  </style></head><body><main class="app" data-viewport="1440x810">
+  <header><h1>Sales Analysis Dashboard</h1>
+  <div class="filter"><button aria-pressed="true">Filter by year 2011-2016</button><button>2017</button></div></header>
+  <section><div>Quarterly Rev Growth</div><b>-94.34%</b><span>CRITICAL</span>
+  <div>Total Revenue</div><b>12.4M</b></section>
+  <svg role="img" aria-label="Revenue chart"></svg><svg role="img" aria-label="Growth chart"></svg>
+  <table><tr><th>Region</th><th>Revenue</th><th>Growth</th></tr>
+  <tr><td>North</td><td>4.2M</td><td>3%</td></tr></table>
+  <p>Scatter labels unread, human input needed.</p>
+  </main></body></html>`;
+assert.deepEqual(checkRepairDeterministic(goodRepair, dashVerdict), []);
+// Wrong ratio, report copy, missing data, chart dropped, dead filter.
+const badRepair = `<!doctype html><html><body><main class="app" data-viewport="960x600">
+  <h1>Sales Analysis Dashboard</h1>
+  <p>This shows that overall performance is clearly declining across every region and needs urgent attention from the whole leadership team today.</p>
+  <div class="filter"><button>Filter by year</button></div>
+  <button class="primary" disabled>Export</button>
+  </main></body></html>`;
+const bad = checkRepairDeterministic(badRepair, dashVerdict).join('\n');
+assert.ok(bad.includes('Wrong aspect'), bad);
+assert.ok(bad.includes('Report copy'), bad);
+assert.ok(bad.includes('Missing'), bad);
+assert.ok(bad.includes('Chart replaced by prose'), bad);
+assert.ok(bad.includes('Table replaced by prose'), bad);
+assert.ok(bad.includes('Dead filter'), bad);
+assert.ok(bad.includes('Dead primary'), bad);
+// Undeclared frame is critical, faked live filter is critical.
+assert.ok(checkRepairDeterministic('<main>Sales Analysis Dashboard</main>', dashVerdict)
+  .join('\n').includes('frame not declared'));
+assert.ok(checkRepairDeterministic(goodRepair.replace('CRITICAL','CRITICAL results updated'), dashVerdict)
+  .join('\n').includes('faked as working'));
+// Preview frame: submitted aspect, honest label, no hardcoded 960x600.
+const { readFileSync } = await import('node:fs');
+const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+assert.ok(!indexHtml.includes('960, 600') && !indexHtml.includes('[390, 640]'));
+assert.ok(indexHtml.includes('frameSize(scope, viewport)') && indexHtml.includes('[1440, 900]'));
+assert.ok(indexHtml.includes('controls show states, not live'));
+assert.ok(indexHtml.includes('Preview.register(v.fix_html, beforeImg, v.scope, v.viewport)'));
+console.log('viewport/workbench/completeness gate tests passed');
