@@ -5,16 +5,16 @@ import { selectRulePacks } from '../functions/_lib/rule-packs.mjs';
 import { EVAL_CASES, scoreEvalAnswer, summariseEval } from '../functions/_lib/eval-cases.mjs';
 import { shouldReflect } from '../functions/_lib/reflection.mjs';
 
-// Selective packs: mobile gets Apple, desktop dashboard gets Taste, max 3.
+// Selective packs are deltas only: no apple pack (core+mobile cover it),
+// desktop dashboard gets Taste, max 3.
 assert.deepEqual(selectRulePacks({ scope: 'Mobile', message: 'checkout form' }).map(p => p.id),
-  ['impeccable', 'vercel', 'apple']);
+  ['impeccable', 'vercel']);
 assert.ok(selectRulePacks({ scope: 'Desktop', message: 'dashboard sidebar' })
   .map(p => p.id).includes('taste'));
 assert.ok(selectRulePacks({ scope: 'Mobile', message: 'animation modal form dashboard' }).length <= 3);
 
-// Shadow rule rides the always-picked impeccable pack.
-assert.ok(selectRulePacks({ scope: 'Desktop', message: 'menu' })[0].rules
-  .some((r) => r.includes('Dirty shadow')));
+// Dirty shadow lives in Joe core rule 11, not duplicated in packs.
+assert.ok(!JSON.stringify(selectRulePacks({ scope: 'Desktop', message: 'menu' })).includes('Dirty shadow'));
 
 // Reflection gate: 2 same mistakes no, 3 yes, severe yes.
 assert.equal(shouldReflect({ clusters: { counts: { scope: 2 }, total: 2 } }).run, false);

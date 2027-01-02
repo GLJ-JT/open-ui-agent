@@ -259,7 +259,7 @@ assert.ok(checkRepairDeterministic(goodRepair.replace('CRITICAL','CRITICAL resul
   .join('\n').includes('faked as working'));
 // Preview frame: submitted aspect, honest label, no hardcoded 960x600.
 const { readFileSync } = await import('node:fs');
-const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+const indexHtml = (readFileSync(new URL('../public/index.html', import.meta.url), 'utf8') + readFileSync(new URL('../public/app.js', import.meta.url), 'utf8') + readFileSync(new URL('../public/app.css', import.meta.url), 'utf8'));
 assert.ok(!indexHtml.includes('960, 600') && !indexHtml.includes('[390, 640]'));
 assert.ok(indexHtml.includes('frameSize(scope, viewport)') && indexHtml.includes('[1440, 900]'));
 assert.ok(indexHtml.includes('controls show states, not live'));
@@ -382,7 +382,7 @@ assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
 // after both, gaze before keep/fix, no vague retry label anywhere.
 {
   const { readFileSync } = await import('node:fs');
-  const chatSrc = readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  const chatSrc = ['../functions/api/chat.js','../functions/_lib/models.mjs','../functions/_lib/prompts.mjs','../functions/_lib/gates.mjs','../functions/_lib/stages.mjs'].map((f)=>readFileSync(new URL(f, import.meta.url),'utf8')).join('\n');
   assert.ok(chatSrc.includes('Promise.allSettled'));
   assert.ok(chatSrc.includes('Parallel pockets, independent only'));
   assert.ok(chatSrc.includes('gaze/synthesis after inventory+brief, keep/fix after gaze, redesign'));
@@ -412,9 +412,9 @@ console.log('retry label / parallel pocket tests passed');
     assert.equal(seenSignal, undefined);
   } finally { globalThis.fetch = rf; }
   const { readFileSync } = await import('node:fs');
-  const chatSrc = readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  const chatSrc = ['../functions/api/chat.js','../functions/_lib/models.mjs','../functions/_lib/prompts.mjs','../functions/_lib/gates.mjs','../functions/_lib/stages.mjs'].map((f)=>readFileSync(new URL(f, import.meta.url),'utf8')).join('\n');
   const learningSrc = readFileSync(new URL('../src/learning.js', import.meta.url), 'utf8');
-  const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const indexHtml = (readFileSync(new URL('../public/index.html', import.meta.url), 'utf8') + readFileSync(new URL('../public/app.js', import.meta.url), 'utf8') + readFileSync(new URL('../public/app.css', import.meta.url), 'utf8'));
   assert.ok(!chatSrc.includes('AbortSignal.timeout'));
   assert.ok(!learningSrc.includes('AbortSignal.timeout'));
   assert.ok(!indexHtml.includes('615000') && !indexHtml.includes('735000'));
@@ -479,11 +479,11 @@ console.log('no artificial time cap tests passed');
   // Slim inventory prompt: no long judging prose, still complete.
   assert.ok(INVENTORY_SHAPE.length < 900, String(INVENTORY_SHAPE.length));
   const { readFileSync } = await import('node:fs');
-  const chatSrc = readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  const chatSrc = ['../functions/api/chat.js','../functions/_lib/models.mjs','../functions/_lib/prompts.mjs','../functions/_lib/gates.mjs','../functions/_lib/stages.mjs'].map((f)=>readFileSync(new URL(f, import.meta.url),'utf8')).join('\n');
   assert.ok(chatSrc.includes("stageKind:'inventory'") && chatSrc.includes("stageKind:'brief'"));
   assert.ok(chatSrc.includes("stageKind:'synthesis'") && chatSrc.includes('POCKET_STAGGER_MS'));
   assert.ok(chatSrc.includes('Cached result, same screen'));
-  const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  const indexHtml = (readFileSync(new URL('../public/index.html', import.meta.url), 'utf8') + readFileSync(new URL('../public/app.js', import.meta.url), 'utf8') + readFileSync(new URL('../public/app.css', import.meta.url), 'utf8'));
   assert.ok(indexHtml.includes('/api/jobs') && indexHtml.includes('pollJob'));
   assert.ok(indexHtml.includes('result-cache') && indexHtml.includes('loadJob'));
 }
@@ -540,17 +540,18 @@ console.log('server job tests passed');
 // Right rule, right screen, right stage, gate and test.
 {
   const { classifyScreenContext, promptBlocksForContext, gatesForContext,
-    gateApplies, RULE_REGISTRY, GATE_REGISTRY_META } =
+    gateApplies, GATE_REGISTRY_META } =
     await import('../functions/_lib/rule-registry.mjs');
   const { assembleCritiquePrompt, assembleRepairPrompt, assembleRescorePrompt,
     GATE_REGISTRY } = await import('../functions/api/chat.js');
   const { selectRulePacks, RULE_PACKS } = await import('../functions/_lib/rule-packs.mjs');
   const { EVAL_CASES } = await import('../functions/_lib/eval-cases.mjs');
   // Registry covers all 25 rules, each with tokens, blocks, tests.
+  const RULE_REGISTRY = JSON.parse(readFileSync(['../../rules/registry.json','../../open-ui-agent-origin/rules/registry.json'].map((f)=>new URL(f, import.meta.url)).find((u)=>{try{readFileSync(u);return true}catch{return false}}), 'utf8')).rules;
   assert.equal(RULE_REGISTRY.length, 25);
   for (const r of RULE_REGISTRY) {
     assert.ok(r.tokens.length && r.promptBlocks.length && r.tests.length, r.id);
-    if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate], r.id);
+    if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate.id || r.gate], r.id);
   }
   // Gate registry ids match registry.json metadata exactly.
   assert.deepEqual(GATE_REGISTRY.map(g => g.id).sort(),

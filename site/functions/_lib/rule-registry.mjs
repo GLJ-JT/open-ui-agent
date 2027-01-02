@@ -2,10 +2,10 @@
 // (rules/registry.json + MD intention + tokens) by sync-joe-ui.mjs.
 // This file only decides, from one classified context, which prompt
 // blocks and gates fire. Right rule, right screen, right stage.
-import { PROMPT_BLOCKS, GATE_REGISTRY_META, RULE_REGISTRY, REGISTRY_VERSION }
+import { PROMPT_BLOCKS, GATE_REGISTRY_META, REGISTRY_VERSION }
   from './generated-prompt-blocks.mjs';
 
-export { PROMPT_BLOCKS, GATE_REGISTRY_META, RULE_REGISTRY, REGISTRY_VERSION };
+export { PROMPT_BLOCKS, GATE_REGISTRY_META, REGISTRY_VERSION };
 
 const FORM_RE = /form|input|checkout|sign ?up|login|password|email field|pay button|payment/i;
 const MOTION_RE = /animat|motion|transition|thinking|queue|steer|drag|sheet|modal|toast|@keyframes/i;

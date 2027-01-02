@@ -26,12 +26,15 @@ Portfolio temp copy removed. This Worker is the only Open UI Agent site.
 
 ## Layout
 
-- `public/` static pages, served as Worker static assets, no build
+- `public/` static pages (`index.html` shell, `app.css`, `app.js`,
+  `admin/`), served as Worker static assets, no build
 - `src/index.js` Worker entry: API routing, assets, scheduled cron
 - `src/learning.js` reflection+eval run used by cron and manual run
-- `functions/api/` chat and feedback handlers, `functions/_lib/`
-  shared logic: learning storage, selective rule packs, reflection,
-  frozen eval
+- `functions/api/` chat and feedback handlers only; `functions/_lib/`
+  holds the logic split by job: `models.mjs` routing/transport,
+  `prompts.mjs` prompt assembly, `gates.mjs` deterministic checks,
+  `stages.mjs` stage calls and repair loop, plus learning storage,
+  selective rule packs (deltas only), reflection, frozen eval
 - `tests/` local mocks: learning run, API, routing, scheduled
 
 Models: free Gemini only, paid stays blocked. Stage routing:
@@ -87,11 +90,11 @@ Floating menu, modal, composer, toast and chip use layered tokens:
 hairline edge, contact, penumbra, ambient, x offset 0, negative
 spread, ink tinted rgba(17,17,19,a), opacity .06 down to .025.
 One big grey blur is a dirty shadow and fails critique. The rule
-lives in the critique prompt and impeccable rule pack
-(`functions/api/chat.js`, `functions/_lib/rule-packs.mjs`), the
+lives in Joe core rule 11 (`functions/_lib/prompts.mjs` via generated
+blocks), the
 repair token contract, the code scan `dirty_shadows` count, and
 frozen eval cases `dirty-single-shadow-menu` and
-`layered-shadow-floating-only`. Origin: `rules/joe-ui-standard.md` (intention), `rules/tokens.json` (numbers) and `rules/registry.json` (routing) at repo root. Origin wins every conflict. Run `node site/scripts/sync-joe-ui.mjs` after editing origin; it validates registry against MD and tokens, regenerates conditional prompt blocks (`functions/_lib/generated-prompt-blocks.mjs`: core/workbench/mobile/form/motion), site shadow tokens, repair prompt lines and `rules/generated/`. Runtime classifies once after inventory; critique, repair, rescore and gates all read that context. Never edit generated copies.
+`layered-shadow-floating-only`. Origin: `rules/joe-ui-standard.md` (intention), `rules/tokens.json` (numbers) and `rules/registry.json` (routing) at repo root. Origin wins every conflict. Run `node site/scripts/sync-joe-ui.mjs` after editing origin; it validates registry against MD and tokens, regenerates conditional prompt blocks (`functions/_lib/generated-prompt-blocks.mjs`: core/workbench/mobile/form/motion), site shadow tokens in `site/public/app.css`, repair prompt lines in `site/functions/_lib/prompts.mjs`. Runtime classifies once after inventory; critique, repair, rescore and gates all read that context. Never edit generated copies.
 
 ## Deploy
 

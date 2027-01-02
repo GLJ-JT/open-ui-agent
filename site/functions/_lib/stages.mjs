@@ -1,0 +1,362 @@
+// Thinking stages: model reply parsing/coercion, one stage call with
+// model fallback and busy backoff, and the repair build/rescore loop.
+import { MODEL_LABEL, REPAIR_HEARTBEAT_MS, modelOrder, stageModelOrder,
+  BUSY_BACKOFF_BASE_MS, busyBackoffMs, isBusyError, sleep,
+  stageFailureReason, callGemini } from './models.mjs';
+import { assembleRepairPrompt, assembleRescorePrompt,
+  dissectionRepairPasses } from './prompts.mjs';
+import { sanitizeFixHtml, checkFixContrast, sanitizeInventory,
+  sanitizeViewport, inventoryChecklist, checkRepairDeterministic }
+  from './gates.mjs';
+import { PROMPT_VERSION } from './learning.mjs';
+import { classifyScreenContext, promptBlocksForContext }
+  from './rule-registry.mjs';
+
+export function parseVerdict(text, scopeHint) {
+  const cleaned = text.replace(/^```(?:json)?/m, '').replace(/```$/m, '').trim();
+  const start = cleaned.indexOf('{');
+  const end = cleaned.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('no JSON verdict in model reply');
+  const v = JSON.parse(cleaned.slice(start, end + 1));
+  const decision = ['FAIL', 'PASS', 'ESCALATE'].includes(v.decision) ? v.decision : 'ESCALATE';
+  const proof = Array.isArray(v.proof)
+    ? v.proof.filter((p) => Array.isArray(p) && p.length >= 2)
+        .slice(0, 3).map((p) => [String(p[0]).slice(0, 24), String(p[1]).slice(0, 48)])
+    : [];
+  const scope = ['Desktop','Mobile','Tablet','Unknown'].includes(v.scope)
+    ? v.scope : (scopeHint || 'Unknown');
+  return {
+    decision,
+    scope,
+    scope_note: String(v.scope_note ||
+      (scope === 'Unknown'
+        ? 'Scope unclear from the submitted screen. Other screens not submitted, not judged.'
+        : `Checked ${scope.toLowerCase()} screen only. Other screens not submitted, not judged.`)).slice(0, 200),
+    focal: String(v.focal || 'Check complete.').slice(0, 240),
+    proof,
+    reasoning: String(v.reasoning || '').slice(0, 1200),
+    evidence: Array.isArray(v.evidence)
+      ? v.evidence.slice(0, 4).map((e) => String(e).slice(0, 400)) : [],
+    fix_text: String(v.fix_text || '').slice(0, 400),
+    fix_html: '',
+    repair_status: null,
+    inventory: sanitizeInventory(v.inventory),
+    dissection: sanitizeDissection(v.dissection),
+    prompt_version: PROMPT_VERSION,
+    signature: 'Standard Joe Tao v1, human approval before repair',
+  };
+}
+
+
+export function repairJsonText(text) {
+  let t=String(text||'').replace(/^```(?:json)?/m,'').replace(/```\s*$/m,'').trim();
+  const a=t.indexOf('{'); if(a<0) return t; t=t.slice(a);
+  // Drop trailing prose after the matching close when present.
+  let depth=0,inStr=false,esc=false,end=-1;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(inStr){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')inStr=false;continue;}
+    if(c==='"')inStr=true;else if(c==='{'||c==='[')depth++;
+    else if(c==='}'||c===']'){depth--;if(depth===0){end=i;break;}}}
+  if(end>=0) t=t.slice(0,end+1);
+  t=t.replace(/,\s*([}\]])/g,'$1'); // trailing commas
+  // Truncated output: close open string/brackets locally instead of
+  // burning another model call on a shape retry.
+  depth=0;inStr=false;esc=false;const stack=[];
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(inStr){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')inStr=false;continue;}
+    if(c==='"')inStr=true;else if(c==='{'||c==='[')stack.push(c);
+    else if(c==='}'||c===']')stack.pop();}
+  if(inStr) t+='"';
+  t=t.replace(/,\s*$/,'').replace(/:\s*$/,' null');
+  while(stack.length) t+=stack.pop()==='{'?'}':']';
+  return t;
+}
+export function parseModelJson(text) {
+  const repaired=repairJsonText(text);
+  if(!repaired.startsWith('{')) throw new Error('no JSON in model reply');
+  return JSON.parse(repaired);
+}
+// Tolerant inventory coerce: models return regions/sections at top
+// level, maps instead of arrays, title/label instead of name, items as
+// objects. Accept partial inventory; only a reply with no regions and
+// no app/layout at all is shape-invalid.
+export function coerceInventoryStage(j) {
+  if(!j||typeof j!=='object') return null;
+  const inv=(j.inventory&&typeof j.inventory==='object')?j.inventory:j;
+  let raw=inv.regions||inv.sections||inv.areas||j.regions||j.sections||[];
+  if(raw&&!Array.isArray(raw)&&typeof raw==='object')
+    raw=Object.entries(raw).map(([name,v])=>({name,...(v&&typeof v==='object'?v:{items:[v]})}));
+  const regions=(Array.isArray(raw)?raw:[]).slice(0,16).map((r)=>{
+    if(typeof r==='string') return {name:r.slice(0,60),purpose:'',items:[]};
+    const itemsRaw=r?.items||r?.elements||r?.labels||r?.children||[];
+    const items=(Array.isArray(itemsRaw)?itemsRaw:[itemsRaw]).slice(0,20).map((i)=>
+      typeof i==='string'?i:String(i?.label||i?.name||i?.text||i?.value||'')).filter(Boolean);
+    return {name:String(r?.name||r?.title||r?.label||r?.heading||'').slice(0,60),
+      purpose:String(r?.purpose||r?.description||r?.function||'').slice(0,240),items};
+  }).filter((r)=>r.name||r.items.length);
+  const app=String(inv.app||inv.name||inv.title||j.app||'').slice(0,80);
+  const layout=String(inv.layout||j.layout||'').slice(0,300);
+  if(!regions.length&&!app&&!layout) return null;
+  return {is_dashboard:Boolean(j.is_dashboard??inv.is_dashboard),
+    brand:String(j.brand||inv.brand||'').slice(0,80),
+    industry:String(j.industry||inv.industry||j.category||'').slice(0,160),
+    scope:String(j.scope||inv.scope||'Unknown'),
+    inventory:{app,layout,palette:(inv.palette&&typeof inv.palette==='object')?inv.palette:{},
+      charts:inv.charts??j.charts??null,tables:inv.tables??j.tables??null,
+      regions,unread:Array.isArray(inv.unread)?inv.unread:(Array.isArray(j.unread)?j.unread:[])}};
+}
+const clip=(x,n)=>String(x||'').slice(0,n);
+const clipList=(x,n,m)=>Array.isArray(x)?x.slice(0,n).map(v=>clip(v,m)).filter(Boolean):[];
+export function sanitizeDissection(d) {
+  if(!d||typeof d!=='object') return null;
+  const brief=d.brief&&typeof d.brief==='object'?{
+    user:clip(d.brief.user,240),job:clip(d.brief.job,300),biggest_interest:clip(d.brief.biggest_interest,240),
+    current_step:clip(d.brief.current_step,300),desired_next_step:clip(d.brief.desired_next_step,300),
+    likely_interactions:clipList(d.brief.likely_interactions,6,160),business_goal:clip(d.brief.business_goal,240),
+    confidence:Object.fromEntries(['user','job','biggest_interest','current_step','desired_next_step','business_goal']
+      .map((f)=>[f,['high','medium','low'].includes(String(d.brief.confidence?.[f]||'').toLowerCase())
+        ?String(d.brief.confidence[f]).toLowerCase():'medium'])),
+    questions:clipList(d.brief.questions,6,240)}:null;
+  const ideal=d.ideal_outcome&&typeof d.ideal_outcome==='object'?{
+    status_quo:clip(d.ideal_outcome.status_quo,500),happy:clip(d.ideal_outcome.happy,500),journey:clip(d.ideal_outcome.journey,600)}:null;
+  const g=d.gaze&&typeof d.gaze==='object'?d.gaze:{};
+  const subj=g.subjective&&typeof g.subjective==='object'?g.subjective:{};
+  const gaze={predicted:true,landing:clip(g.landing,400),
+    journey:Array.isArray(g.journey)?g.journey.slice(0,8).map(j=>({point:clip(j?.point,240),alertness:clip(j?.alertness,120),effect:clip(j?.effect,300)})).filter(j=>j.point):[],
+    objective_action:clip(g.objective_action,300),time_spent:clip(g.time_spent,80),
+    subjective:{energy:clip(subj.energy,40),mood:clip(subj.mood,60),satisfaction:clip(subj.satisfaction,40),willingness:clip(subj.willingness,40),clarity:clip(subj.clarity,40)},
+    alignment:clip(g.alignment,400)};
+  const breakdown=Array.isArray(d.score?.breakdown)?d.score.breakdown.slice(0,6).map(x=>({
+    part:clip(x?.part,80),points:Math.max(0,Math.min(100,Number(x?.points)||0)),
+    max:Math.max(1,Math.min(100,Number(x?.max)||20)),why:clip(x?.why,300)})).filter(x=>x.part):[];
+  const total=breakdown.length?Math.round(breakdown.reduce((a,x)=>a+x.points,0))
+    :Math.max(0,Math.min(100,Number(d.score?.total)||0));
+  return {brief,ideal_outcome:ideal,gaze,score:{total,breakdown},
+    keep:clipList(d.keep,8,300),
+    fix:Array.isArray(d.fix)?d.fix.slice(0,8).map(f=>typeof f==='string'?{element:clip(f,300),cause:'',change:''}:{element:clip(f?.element,200),cause:clip(f?.cause,300),change:clip(f?.change,300)}).filter(f=>f.element):[],
+    human_input:clip(d.human_input,300),
+    repair_score:Number.isFinite(Number(d.repair_score))&&d.repair_score!==null?Math.max(0,Math.min(100,Number(d.repair_score))):null,
+    repair_iterations:Number(d.repair_iterations)||0,
+    critical_issues:clipList(d.critical_issues,8,300),
+    repair_breakdown:Array.isArray(d.repair_breakdown)?d.repair_breakdown.slice(0,6).map((x)=>({
+      part:clip(x?.part,80),points:Math.max(0,Number(x?.points)||0),
+      max:Math.max(1,Number(x?.max)||20),why:clip(x?.why,300)})).filter((x)=>x.part):[],
+    score_standard:d.score_standard&&typeof d.score_standard==='object'
+      ?{rubric:clipList(d.score_standard.rubric,6,80),model:clip(d.score_standard.model,40),
+        rescore_model:clip(d.score_standard.rescore_model,40),model_id:clip(d.score_standard.model_id,60),standard:clip(d.score_standard.standard,80)}:null};
+}
+// One thinking session: best free model first, fallback only busy/error/timeout.
+// Stages are short and structured; a stage that returns invalid shape is
+// retried individually once with a reminder, never rerunning the pipeline.
+export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null,stageKind=null,startModel=null,backoffBaseMs=BUSY_BACKOFF_BASE_MS}) {
+  const order = stageKind ? stageModelOrder(stageKind, preferModel, startModel)
+    : modelOrder(preferModel);
+  // No time cap: each attempt runs until Gemini returns or errors.
+  // One attempt per model, no same-model retry.
+  let lastErr=null;
+  let prevFailure=null;
+  for(let i=0;i<order.length;i++){
+    const model=order[i];
+    const attemptStartedAt=Date.now();
+    try{
+      status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
+        i===0?'Separate thinking session':prevFailure.detail);
+      const text=await callGemini(apiKey,model,parts,system,maxTokens);
+      let json;
+      try { json=parseModelJson(text); }
+      catch (parseErr) { throw Object.assign(parseErr,{parse:true,elapsedMs:Date.now()-attemptStartedAt}); }
+      if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt}); }
+      else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt});
+      return {json,model};
+    }catch(err){ lastErr=err;
+      prevFailure=stageFailureReason(err,MODEL_LABEL[model]);
+      const code=err?.status||0;
+      if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
+      // Busy: exponential backoff before switching model, so a
+      // capacity problem is not hammered. Shape/parse: next model
+      // immediately, waiting cannot fix our schema or its output.
+      if (isBusyError(err) && i < order.length - 1 && backoffBaseMs > 0) {
+        const waitMs = busyBackoffMs(i, backoffBaseMs);
+        status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
+          'Backing off before the next model, not hammering free quota');
+        await sleep(waitMs);
+      }
+    }
+  }
+  throw lastErr||new Error('stage failed');
+}
+
+// Separate repair generation: critique model judged and inventoried,
+// stronger text model rebuilds the same screen. No artificial time
+// cap: attempts run until Gemini returns or errors, heartbeat
+// reports elapsed time, user stop aborts. The After must pass the
+// critique it answers before Approve exists. If it cannot, no fake
+// simplified After is shown.
+export async function buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel = null, ctx = null, promotedLessons = [] }) {
+  const heartbeatMs = REPAIR_HEARTBEAT_MS;
+  const startedAt = Date.now();
+  const repairOrder = stageModelOrder('repair', preferModel);
+  let currentRepairModel = repairOrder[0];
+  const heartbeat = setInterval(() => {
+    try {
+      emit({
+        type: 'heartbeat', stage: 'repair',
+        label: `Building repair with ${MODEL_LABEL[currentRepairModel]}`, 
+        detail: `${Math.round((Date.now() - startedAt) / 1000)}s elapsed`,
+        elapsed_s: Math.round((Date.now() - startedAt) / 1000),
+      });
+    } catch { /* stream closed */ }
+  }, heartbeatMs);
+  try {
+    status('preparing', `Building repair with ${MODEL_LABEL[repairOrder[0]]}`,
+      'Same layout and content, only the failing parts change.');
+    verdict.viewport = sanitizeViewport(verdict.viewport, verdict.scope);
+    const repairCtx = ctx || classifyScreenContext({
+      scope: verdict.scope, inventory: verdict.inventory,
+      isDashboard: verdict.dissection ? true : null,
+      dissection: verdict.dissection, codeText,
+      hasCode: Boolean(codeText), hasImage: !codeText });
+    verdict.rule_blocks = promptBlocksForContext(repairCtx);
+    const repairSystem = assembleRepairPrompt(repairCtx, promotedLessons);
+    const vp = verdict.viewport;
+    const repairBrief = [
+      `Scope: ${verdict.scope}. ${verdict.scope_note}`,
+      `Viewport fidelity: submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}, submitted aspect ${vp.submitted_aspect || 'unknown'}. Repair frame exactly ${vp.width}x${vp.height}, aspect ${vp.aspect}. Root declares data-viewport="${vp.width}x${vp.height}", CSS width ${vp.width}px, min-height ${vp.height}px. Wrong ratio is critical.`,
+      'Completeness checklist, every item must appear or be marked unread/human-input:',
+      ...inventoryChecklist(verdict.inventory).map((l) => `- ${l}`),
+      // Dashboard builder gets checklist/keep/fix only: analysis
+      // prose in the brief is how report copy leaks into the repair.
+      ...(repairCtx.isDashboard ? [] : [
+        `Critique focal: ${verdict.focal}`,
+        `Reasoning: ${verdict.reasoning}`,
+        'Evidence:', ...(verdict.evidence || []).map((e) => `- ${e}`),
+      ]),
+      `Main fix: ${verdict.fix_text}`,
+      `Inventory of submitted screen: ${JSON.stringify(verdict.inventory || {})}`,
+      verdict.dissection ? `Dissection: brief ${JSON.stringify(verdict.dissection.brief||{})} ideal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} keep first ${JSON.stringify(verdict.dissection.keep||[])} then fixes ${JSON.stringify(verdict.dissection.fix||[])} Greyscale lightness only, red error only, brand last.` : '',
+      codeText ? `Original code (preserve structure and content, fix only failures):\n${codeText.slice(0, 30000)}` : '',
+    ].filter(Boolean).join('\n');
+    let failures = [];
+    let timedOut = false;
+    const maxAttempts = verdict.dissection ? 2 : 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const prompt = attempt === 0 ? repairBrief
+        : repairBrief + '\n\nYour previous repair failed deterministic checks. Exact failures:\n' +
+          failures.map((f) => `- ${f}`).join('\n') +
+          '\nRebuild the same screen fixing exactly these failures: exact frame and data-viewport, every checklist item present, chart/table count preserved, no report copy or paragraph over 12 words, filter selected/hover/focus states. Dark surfaces need --text #ffffff or #f5f5f7, --muted #c7c7cc or lighter, every element explicit token colour.';
+      let candidate = '';
+      let prevRepairFailure = null;
+      for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
+        const model = repairOrder[modelIndex];
+        currentRepairModel = model;
+        if (attempt > 0 || model !== repairOrder[0]) {
+          status('preparing',
+            attempt > 0 ? `Rebuilding repair with ${MODEL_LABEL[model]}` : `Building repair with ${MODEL_LABEL[model]}`,
+            attempt > 0 ? 'Fixing the exact failures'
+              : `${prevRepairFailure ? prevRepairFailure.detail.replace(', next model only', '') : 'Previous model failed'}.`);
+        }
+        try {
+          const repairAttemptStartedAt = Date.now();
+          const text = await callGemini(apiKey, model, [{ text: prompt }], repairSystem, 6144);
+          let parsed;
+          try { parsed = parseModelJson(text); }
+          catch (parseErr) { throw Object.assign(parseErr, { parse: true, elapsedMs: Date.now() - repairAttemptStartedAt }); }
+          candidate = sanitizeFixHtml(parsed.fix_html);
+          if (!candidate) throw Object.assign(new Error('repair shape invalid: no fix_html'), { shape: true, elapsedMs: Date.now() - repairAttemptStartedAt });
+          verdict.repair_model = MODEL_LABEL[model]; break;
+        } catch (err) {
+          prevRepairFailure = stageFailureReason(err, MODEL_LABEL[model]);
+          if (stageFailureReason(err, MODEL_LABEL[model]).kind === 'timeout') timedOut = true;
+          console.warn(`[OpenUIAgent] repair ${model} failed:`,
+            String(err?.status || err).slice(0, 120));
+          if (isBusyError(err) && modelIndex < repairOrder.length - 1) {
+            const waitMs = busyBackoffMs(modelIndex);
+            status('preparing', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
+              'Backing off before the next model, not hammering free quota');
+            await sleep(waitMs);
+          }
+        }
+      }
+      if (!candidate) {
+        if (!failures.length) failures = ['repair model returned no HTML'];
+        break;
+      }
+      status('checking', 'Checking repair against critique',
+        'Frame ratio, completeness, chart count, report copy, contrast');
+      const gate = checkFixContrast(candidate);
+      // Deterministic criticals before rescore: presence, aspect,
+      // report copy, dead filter/primary, chart replaced by prose.
+      const detCriticals = checkRepairDeterministic(candidate, verdict, repairCtx);
+      if (gate.ok && verdict.dissection && (!detCriticals.length || attempt >= maxAttempts - 1)) {
+        status('checking','Rescoring repair, same rubric','Predicted gaze, same parts and standard as before');
+        try {
+          const before=verdict.dissection.score?.total;
+          const rubric=(verdict.dissection.score?.breakdown||[]).map((x)=>({part:x.part,max:x.max}));
+          const rs = await callStage({apiKey,status,label:'Rescoring repair',
+            parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nFrame ${vp.width}x${vp.height} aspect ${vp.aspect}, submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}. Deterministic criticals already found: ${JSON.stringify(detCriticals)}\nCompleteness checklist:\n${inventoryChecklist(verdict.inventory).join('\n')}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
+            system:assembleRescorePrompt(repairCtx),maxTokens:900,
+            preferModel, stageKind:'synthesis',
+            startModel:verdict.dissection.score_standard?.model_id||null,
+            validate:(j)=>Array.isArray(j.breakdown)&&j.breakdown.length>0});
+          const afterBreakdown=rs.json.breakdown.slice(0,6).map((x)=>({
+            part:clip(x?.part,80),points:Math.max(0,Math.min(Number(x?.max)||20,Number(x?.points)||0)),
+            max:Math.max(1,Number(x?.max)||20),why:clip(x?.why,300)})).filter((x)=>x.part);
+          const score=Math.max(0,Math.min(100,Math.round(afterBreakdown.reduce((a,x)=>a+x.points,0))));
+          const critical=[...new Set([...detCriticals, ...clipList(rs.json.critical_issues,8,300)])].slice(0,10);
+          verdict.dissection.repair_score=score;
+          verdict.dissection.repair_breakdown=afterBreakdown;
+          verdict.dissection.critical_issues=critical;
+          verdict.dissection.repair_iterations=attempt+1;
+          if(verdict.dissection.score_standard) verdict.dissection.score_standard.rescore_model=MODEL_LABEL[rs.model];
+          if(rs.json.human_input) verdict.dissection.human_input=clip(rs.json.human_input,300);
+          const passes=dissectionRepairPasses(before,score,critical);
+          const delta=Number.isFinite(before)?score-before:null;
+          status('checking',`Repair score ${score}/100, ${delta>=0?'+':''}${delta} vs before`,
+            passes?`Improvement at least ${DISSECTION_MIN_IMPROVEMENT}, no critical issue, final`
+              :critical.length?`Critical issue remains: ${critical[0]}`
+              :`Improvement under ${DISSECTION_MIN_IMPROVEMENT}, ${attempt<maxAttempts-1?'one more iteration':'human input labelled'}`);
+          if(!passes && attempt<maxAttempts-1){
+            failures=[...critical,...clipList(rs.json.gaps,6,300)];
+            if(!failures.length) failures=[`Repair improvement ${delta} is under ${DISSECTION_MIN_IMPROVEMENT} on the same rubric`];
+            continue;
+          }
+          if(!passes && !verdict.dissection.human_input)
+            verdict.dissection.human_input='Repair did not improve by '+DISSECTION_MIN_IMPROVEMENT+' with no critical issue after 2 iterations. A professional designer must decide: '+([...critical,...clipList(rs.json.gaps,3,200)].join('; ')||'remaining hierarchy gaps');
+        } catch {
+          if (detCriticals.length) {
+            verdict.dissection.critical_issues = detCriticals;
+            if (!verdict.dissection.human_input)
+              verdict.dissection.human_input = 'Deterministic critical issues remain, professional human input needed: ' + detCriticals.join('; ');
+          }
+          status('checking','Repair rescore unavailable','Contrast gate passed, score not faked');
+        }
+      }
+      const detBlocks = detCriticals.length > 0
+        && !(verdict.dissection && attempt >= maxAttempts - 1);
+      if (gate.ok && !detBlocks) {
+        verdict.fix_html = candidate;
+        verdict.repair_status = 'passed';
+        status('checking', detCriticals.length
+          ? 'Repair shown with critical issues labelled'
+          : 'Repair passed its own check',
+          detCriticals.length ? detCriticals[0]
+            : `${gate.pairs.length} text pairs readable, frame and data complete`);
+        break;
+      }
+      failures = [...detCriticals, ...gate.failures];
+      status('checking', 'Repair failed its own check',
+        `${failures.length} deterministic failure${failures.length === 1 ? '' : 's'}: ${failures[0] || ''}${attempt < maxAttempts - 1 ? ', rebuilding' : ''}`);
+    }
+    if (verdict.repair_status !== 'passed') {
+      verdict.fix_html = '';
+      verdict.repair_status = timedOut ? 'timeout' : 'failed';
+      verdict.repair_failures = failures.slice(0, 4);
+      status('checking', timedOut ? 'Repair timed out upstream' : 'Repair failed its own check',
+        'No repair shown for approval. Try repair again.');
+    }
+    return verdict;
+  } finally {
+    clearInterval(heartbeat);
+  }
+}
+
