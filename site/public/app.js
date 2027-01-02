@@ -14,8 +14,15 @@
 /* ---------- 1. Persistence layer ---------- */
 const Persistence = {
   KEY: 'open-ui-agent.history.v1',
-  load() { try { return JSON.parse(localStorage.getItem(this.KEY) || '[]'); } catch { return []; } },
-  save(records) { try { localStorage.setItem(this.KEY, JSON.stringify(records.slice(0, 20))); } catch {} },
+  load() { try { const v=JSON.parse(localStorage.getItem(this.KEY)||'[]'); return Array.isArray(v)?v.filter(h=>h&&h.name&&h.decision):[]; } catch { return []; } },
+  save(records) {
+    const clean=records.slice(0,20);
+    const strip=(list,keep)=>list.map((h,i)=>i<keep?h:{...h,user:h.user?{...h.user,attachments:(h.user.attachments||[]).map(a=>({...a,thumb:null}))}:h.user});
+    for(const [list] of [[clean],[strip(clean,3)],[strip(clean,0)],[strip(clean.slice(0,10),0)],[strip(clean.slice(0,5),0)]]) {
+      try { localStorage.setItem(this.KEY,JSON.stringify(list)); return list; } catch {}
+    }
+    return clean;
+  },
   LESSON_KEY: 'open-ui-agent.lessons.v1',
   loadLessons() { try { return JSON.parse(localStorage.getItem(this.LESSON_KEY) || '[]'); } catch { return []; } },
   saveLesson(episode) {
@@ -1223,6 +1230,7 @@ Bus.on('open-history-item', a => {
   setDrawer(false);
   if (h.decision === 'RUNNING' && h.jobId) { Controller.resumeJob({ id: h.jobId, name: h.name, at: h.at, user: h.user || Persistence.loadJob()?.user || null }); return; }
   $('#empty').style.display = 'none';
+  $('#messages').innerHTML='';
   if (h.user) Render.user(h.user.text, restoreAttachments(h.user));
   const v = h.verdict || {};
   const cls = h.decision === 'FAIL' ? 'fail' : h.decision === 'PASS' ? 'pass' : 'esc';
