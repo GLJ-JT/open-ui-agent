@@ -25,10 +25,11 @@ import {
 import { selectRulePacks } from '../_lib/rule-packs.mjs';
 import { classifyScreenContext, promptBlocksForContext } from '../_lib/rule-registry.mjs';
 import { MODEL_LABEL, resolveModelPreference, stageModelOrder,
-  POCKET_STAGGER_MS } from '../_lib/models.mjs';
+  POCKET_STAGGER_MS, sleep, checkErrorMessage, stageFailureReason }
+  from '../_lib/models.mjs';
 import { JOE_THINKING, REPAIR_SHAPE, VERDICT_SHAPE, INVENTORY_SHAPE,
   BLINDED_BRIEF_SHAPE, SYNTHESIS_SHAPE, RESCORE_SHAPE,
-  assembleCritiquePrompt } from '../_lib/prompts.mjs';
+  assembleCritiquePrompt, lowConfidenceBriefFields } from '../_lib/prompts.mjs';
 import { scanCode, inferScope, sanitizeInventory, repairViewport,
   sanitizeViewport } from '../_lib/gates.mjs';
 import { parseVerdict, coerceInventoryStage, sanitizeDissection,
@@ -43,7 +44,7 @@ export { assembleCritiquePrompt, assembleRepairPrompt, assembleRescorePrompt,
   lowConfidenceBriefFields } from '../_lib/prompts.mjs';
 export { resolveModelPreference, modelOrder, stageModelOrder,
   BUSY_BACKOFF_BASE_MS, busyBackoffMs, isBusyError, POCKET_STAGGER_MS,
-  stageFailureReason } from '../_lib/models.mjs';
+  stageFailureReason, checkErrorMessage } from '../_lib/models.mjs';
 export { scanCode, repairViewport, sanitizeViewport, inventoryChecklist,
   checkGridAlignment, GATE_REGISTRY, checkRepairDeterministic,
   normalizeRepairHtml, checkFixContrast, REPAIR_CSS_CONTRACT }
@@ -318,35 +319,78 @@ export async function onRequestPost({ request, env }) {
             // so an interrupted run reruns synthesis only, not the
             // whole pipeline. 1 day TTL, labelled in thinking.
             const stageCacheKey = cacheKey ? `stage:${cacheKey.slice(6)}` : null;
-            let cachedStages = null;
+            // Per-pocket stage cache: inventory and brief cached
+            // separately as each succeeds, so one failed pocket
+            // never throws away the other (2027-01-02: brief pocket
+            // died instantly, inventory result was discarded).
+            // Legacy combined entry still read.
+            let cachedInv = null, cachedBrief = null;
             if (stageCacheKey && env.EPISODES) {
-              try { const raw = await env.EPISODES.get(stageCacheKey);
-                if (raw) cachedStages = JSON.parse(raw); } catch { /* rerun */ }
+              try {
+                const [legacyRaw, invRaw, briefRaw] = await Promise.all([
+                  env.EPISODES.get(stageCacheKey),
+                  env.EPISODES.get(`${stageCacheKey}:inv`),
+                  env.EPISODES.get(`${stageCacheKey}:brief`)]);
+                const legacy = legacyRaw ? JSON.parse(legacyRaw) : null;
+                cachedInv = invRaw ? JSON.parse(invRaw) : legacy?.inv || null;
+                cachedBrief = briefRaw ? JSON.parse(briefRaw) : legacy?.brief || null;
+              } catch { /* rerun pockets */ }
             }
-            if (cachedStages?.inv && cachedStages?.brief) {
-              status('measuring','Reading sections from stage cache','Same screen, inventory and brief reused, synthesis reruns');
+            if (cachedInv || cachedBrief) {
+              status('measuring','Reading sections from stage cache',
+                `${cachedInv ? 'inventory' : ''}${cachedInv && cachedBrief ? ' and ' : ''}${cachedBrief ? 'brief' : ''} reused, missing pocket reruns`);
             }
-            const [invResult, briefResult] = cachedStages?.inv && cachedStages?.brief
-              ? [{ status:'fulfilled', value:{ json:cachedStages.inv, model:'gemini-3.5-flash-lite' } },
-                 { status:'fulfilled', value:{ json:cachedStages.brief, model:'gemini-3.5-flash-lite' } }]
-              : await Promise.allSettled([
-              callStage({apiKey,status,preferModel,stageKind:'inventory',label:'Reading sections',
-                parts:inventoryParts, system:INVENTORY_SHAPE, maxTokens:1800,
-                coerce:coerceInventoryStage}),
+            const runPocket = async (name, cached, fn) => {
+              if (cached) return { json: cached, model: 'gemini-3.5-flash-lite', cached: true };
+              const result = await fn();
+              if (stageCacheKey && env.EPISODES) {
+                try { await env.EPISODES.put(`${stageCacheKey}:${name}`,
+                  JSON.stringify(result.json), { expirationTtl: 24 * 60 * 60 }); }
+                catch { /* cache only */ }
+              }
+              return result;
+            };
+            const [invResult, briefResult] = await Promise.allSettled([
+              runPocket('inv', cachedInv, () =>
+                callStage({apiKey,status,preferModel,stageKind:'inventory',label:'Reading sections',
+                  parts:inventoryParts, system:INVENTORY_SHAPE, maxTokens:1800,
+                  coerce:coerceInventoryStage})),
               // Stagger: brief starts a beat after inventory so the
               // pockets do not hit free quota in the same instant.
-              (async () => { await sleep(POCKET_STAGGER_MS);
+              runPocket('brief', cachedBrief, async () => {
+                await sleep(POCKET_STAGGER_MS);
                 return callStage({apiKey,status,preferModel,stageKind:'brief',label:'Writing blinded brief',
                   parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
                   system:BLINDED_BRIEF_SHAPE, maxTokens:700,
-                  validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)}); })(),
+                  validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)});
+              }),
             ]);
-            if (invResult.status === 'rejected') throw invResult.reason;
-            if (briefResult.status === 'rejected') throw briefResult.reason;
+            // One pocket failing is not dissection death: inventory
+            // alone still synthesises (brief marked low confidence);
+            // brief alone still feeds the direct critique fallback.
+            let briefFailure = null;
+            if (briefResult.status === 'rejected') briefFailure = briefResult.reason;
+            if (invResult.status === 'rejected') {
+              const err = invResult.reason;
+              err.briefJson = briefResult.status === 'fulfilled' ? briefResult.value.json : null;
+              err.briefFailure = briefFailure;
+              throw err;
+            }
             const invStage = invResult.value;
             const inv = invStage.json;
             const inventory = sanitizeInventory(inv.inventory);
-            const briefStage = briefResult.value;
+            const briefStage = briefResult.status === 'fulfilled'
+              ? briefResult.value
+              : { json: { user:'', job:'', biggest_interest:'', current_step:'',
+                  desired_next_step:'', likely_interactions:[], business_goal:'',
+                  confidence:{user:'low',job:'low',biggest_interest:'low',
+                    current_step:'low',desired_next_step:'low',business_goal:'low'},
+                  questions:['Who is this for and what must they do next?'] },
+                  model: null };
+            if (briefFailure) {
+              status('judging','Blinded brief unavailable, synthesising from inventory',
+                checkErrorMessage(briefFailure));
+            }
             // Dependent stage: synthesis waits for inventory + brief.
             // Inside it, gaze/score are decided before keep/fix;
             // redesign then waits for keep/fix, rescore for redesign.
@@ -358,11 +402,6 @@ export async function onRequestPost({ request, env }) {
               hasCode: Boolean(codeText) });
             rulePacks = selectRulePacks({ ctx, message, codeText, hasImage: Boolean(imagePart) });
             systemInstruction = critiqueSystem(ctx, rulePacks);
-            if (stageCacheKey && env.EPISODES && !cachedStages) {
-              try { await env.EPISODES.put(stageCacheKey,
-                JSON.stringify({ inv: invStage.json, brief: briefStage.json }),
-                { expirationTtl: 24 * 60 * 60 }); } catch { /* cache only */ }
-            }
             const lowFields=lowConfidenceBriefFields(briefStage.json);
             if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
             status('judging','Synthesising data and context','After inventory and brief: ideal, predicted gaze, score, then keep and fix');
@@ -406,9 +445,14 @@ export async function onRequestPost({ request, env }) {
           // gets a critique instead of a timeout card.
           if ((imagePart || codeText) && !verdict) {
             try {
-              status('judging','Dissection unavailable, judging directly','Critique first, no fake dissection');
+              status('judging','Dissection unavailable, judging directly',
+                `Critique first, no fake dissection. Dissection failed: ${checkErrorMessage(err)}`);
+              const fbParts = err?.briefJson
+                ? [{ text: `${input[0].text}\nBlinded brief context: ${JSON.stringify(err.briefJson)}` },
+                   ...input.slice(1)]
+                : input;
               const fb = await callStage({apiKey,status,preferModel,stageKind:'critique',label:'Judging the UI',
-                parts:input, system:systemInstruction, maxTokens:2500,
+                parts:fbParts, system:systemInstruction, maxTokens:2500,
                 
                 validate:(j)=>Boolean(j?.decision&&j?.focal)});
               verdict = parseVerdict(JSON.stringify(fb.json), scopeHint);
@@ -446,18 +490,12 @@ export async function onRequestPost({ request, env }) {
           emit({ type: 'verdict', verdict, historyName });
         }
         if (!verdict) {
-          const code = lastErr?.status || 0;
-          emit({
-            type: 'error',
-            message: code === 429
-              ? 'Free model quota is busy right now. Wait a moment and try again. Nothing was faked.'
-              : 'Check could not complete. The free model may be busy. Nothing was faked. Try again.',
-          });
+          emit({ type: 'error', message: checkErrorMessage(lastErr) });
         }
         emit({ type: 'done' });
       } catch (err) {
         console.error('[OpenUIAgent] error:', String(err?.message || err).slice(0, 240));
-        emit({ type: 'error', message: 'Check could not complete. Nothing was faked. Try again.' });
+        emit({ type: 'error', message: checkErrorMessage(err) });
         emit({ type: 'done' });
       } finally {
         clearInterval(heartbeat);

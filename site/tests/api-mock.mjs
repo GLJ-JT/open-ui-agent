@@ -364,7 +364,8 @@ assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
   } finally { globalThis.fetch = rf; }
 }
 // Chosen Flash-Lite skips every earlier model even when it fails:
-// exactly one call, no Helium/Hydrogen/Flash attempt.
+// no Helium/Hydrogen/Flash attempt; busy retries the same model
+// with backoff (3 attempts) instead of dying on the first 503.
 {
   const urls = [];
   const rf = globalThis.fetch;
@@ -373,9 +374,9 @@ assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
   try {
     await assert.rejects(callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
       status:()=>{}, label:'Reading sections',
-      preferModel:'gemini-3.5-flash-lite', validate:()=>true}));
-    assert.equal(urls.length,1);
-    assert.ok(urls[0].includes('gemini-3.5-flash-lite'));
+      preferModel:'gemini-3.5-flash-lite', backoffBaseMs:1, validate:()=>true}));
+    assert.equal(urls.length,3);
+    assert.ok(urls.every((u)=>u.includes('gemini-3.5-flash-lite')));
   } finally { globalThis.fetch = rf; }
 }
 // Dependency graph in source: pockets settle in parallel, synthesis
@@ -699,4 +700,99 @@ console.log('rule registry trigger/gate/eval tests passed');
   const brand = normalizeRepairHtml('<style>.hero{font-weight:700}</style><h1>x</h1>');
   assert.ok(brand.includes('font-weight:700'), 'non-dashboard untouched');
   console.log('workbench weight normalisation tests passed');
+}
+
+// Flash-Lite check did not run 2027-01-02: sleep was used for the
+// brief stagger in chat.js but never imported, so the brief pocket
+// threw instantly (no brief thinking line), dissection died, and the
+// single-model fallback failure hid behind a generic message.
+{
+  const fs = await import('node:fs');
+  const chatSrc = fs.readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  assert.ok(/POCKET_STAGGER_MS, sleep,/.test(chatSrc), 'sleep imported for brief stagger');
+  const { checkErrorMessage } = await import('../functions/api/chat.js');
+  // Exact error: stage, model, kind, status, attempts, never "may be busy".
+  const msg = checkErrorMessage({ status: 429, elapsedMs: 3000, attempts: 3,
+    stageLabel: 'Judging the UI', modelLabel: 'Flash-Lite',
+    raw: JSON.stringify({ error: { message: 'Quota exceeded for metric' } }) });
+  assert.ok(msg.includes('Judging the UI: Flash-Lite quota busy (429) after 3s, 3 attempts'), msg);
+  assert.ok(msg.includes('Quota exceeded'), msg);
+  assert.ok(!msg.includes('may be busy'), msg);
+  assert.ok(checkErrorMessage({ shape: true, stageLabel: 'Reading sections',
+    modelLabel: 'Flash-Lite' }).includes('reply shape invalid'));
+
+  // Chosen ceiling single model: busy retries same model with
+  // backoff, shape retries once with reminder, then succeeds.
+  const rf = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls < 3) return new Response('{"error":{"message":"busy"}}', { status: 503 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts:
+      [{ text: '{"decision":"PASS","focal":"ok"}' }] } }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+  try {
+    const labels = [];
+    const st = await callStage({ apiKey: 'test', parts: [{ text: 'x' }], system: 's',
+      status: (s, l) => labels.push(l), label: 'Judging the UI',
+      preferModel: 'gemini-3.5-flash-lite', stageKind: 'critique',
+      backoffBaseMs: 1, validate: (j) => Boolean(j?.decision) });
+    assert.equal(calls, 3, 'single model busy retried same model');
+    assert.equal(st.model, 'gemini-3.5-flash-lite');
+    assert.ok(labels.some((l) => l.includes('retrying same model') || l.includes('Waiting')), labels.join('|'));
+    calls = 0;
+    globalThis.fetch = async () => {
+      calls++;
+      const text = calls === 1 ? '{"nope":1}' : '{"decision":"PASS","focal":"ok"}';
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const st2 = await callStage({ apiKey: 'test', parts: [{ text: 'x' }], system: 's',
+      status: () => {}, label: 'Judging the UI',
+      preferModel: 'gemini-3.5-flash-lite', stageKind: 'critique',
+      backoffBaseMs: 1, validate: (j) => Boolean(j?.decision) });
+    assert.equal(calls, 2, 'single model shape retried same model');
+    assert.equal(st2.json.decision, 'PASS');
+  } finally { globalThis.fetch = rf; }
+
+  // Partial pocket: brief shape-fails twice, inventory ok, synthesis
+  // still verdicts, brief line present, inventory stage-cached alone.
+  const store = new Map();
+  const kv2 = {
+    async get(k) { return store.get(k) || null; },
+    async put(k, v) { store.set(k, v); },
+    async delete(k) { store.delete(k); },
+    async list() { return { keys: [], list_complete: true }; },
+  };
+  globalThis.fetch = async (url, opts) => {
+    const sys = JSON.parse(opts.body).systemInstruction.parts[0].text;
+    const reply = (text) => new Response(JSON.stringify(
+      { candidates: [{ content: { parts: [{ text }] } }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } });
+    if (sys.startsWith('Inventory only')) return reply(JSON.stringify({
+      is_dashboard: true, scope: 'Desktop',
+      inventory: { app: 'Northstar', layout: 'sidebar, KPI row', charts: 1, tables: 0,
+        regions: [{ name: 'KPI row', purpose: 'quota', items: ['72% quota'] }], unread: [] } }));
+    if (sys.startsWith('You write a product brief blind')) return reply('{"nope":1}');
+    return reply(JSON.stringify({ decision: 'PASS', scope: 'Desktop',
+      focal: 'Quota decision is clear.', proof: [], reasoning: 'ok', evidence: [] }));
+  };
+  try {
+    const res2 = await chat({ request: req('/api/chat', {
+      method: 'POST', headers: { origin: base },
+      body: JSON.stringify({ model: 'gemini-3.5-flash-lite', message: 'Check this UI',
+        attachments: [{ kind: 'image', name: 'image.png', mime: 'image/png',
+          width: 1440, height: 900, data_url: 'data:image/png;base64,iVBORw0KGgo=' }] }),
+    }), env: { EPISODES: kv2, OPEN_UI_AGENT: 'test-key' } });
+    const events = (await res2.text()).trim().split('\n').map((l) => JSON.parse(l));
+    const labels = events.filter((e) => e.type === 'status').map((e) => e.label);
+    assert.ok(labels.some((l) => l.includes('Writing blinded brief with Flash-Lite')), labels.join('|'));
+    assert.ok(labels.some((l) => l.includes('Blinded brief unavailable')), labels.join('|'));
+    assert.ok(!labels.some((l) => l.includes('Dissection unavailable')), labels.join('|'));
+    assert.ok(events.some((e) => e.type === 'verdict'), JSON.stringify(events).slice(0, 400));
+    assert.ok([...store.keys()].some((k) => k.endsWith(':inv')), 'inventory cached alone');
+    assert.ok(![...store.keys()].some((k) => k.endsWith(':brief')), 'failed brief not cached');
+  } finally { globalThis.fetch = rf; }
+  console.log('flash-lite brief pocket / exact error / same-model retry tests passed');
 }

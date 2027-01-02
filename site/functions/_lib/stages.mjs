@@ -4,7 +4,7 @@ import { MODEL_LABEL, REPAIR_HEARTBEAT_MS, modelOrder, stageModelOrder,
   BUSY_BACKOFF_BASE_MS, busyBackoffMs, isBusyError, sleep,
   stageFailureReason, callGemini } from './models.mjs';
 import { assembleRepairPrompt, assembleRescorePrompt,
-  dissectionRepairPasses } from './prompts.mjs';
+  dissectionRepairPasses, DISSECTION_MIN_IMPROVEMENT } from './prompts.mjs';
 import { sanitizeFixHtml, normalizeRepairHtml, checkFixContrast, sanitizeInventory,
   sanitizeViewport, inventoryChecklist, checkRepairDeterministic }
   from './gates.mjs';
@@ -152,47 +152,77 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
   const order = stageKind ? stageModelOrder(stageKind, preferModel, startModel)
     : modelOrder(preferModel);
   // No time cap: each attempt runs until Gemini returns or errors.
-  // One attempt per model, no same-model retry.
+  // Multi-model chain: one attempt per model, fallback on failure.
+  // Chosen ceiling with ONE model (e.g. picked Flash-Lite): there is
+  // no next model, so retry the same model instead of dying on the
+  // first busy/shape reply: busy up to 3 attempts with exponential
+  // backoff, shape/parse once more with a shape reminder.
+  const singleModel = order.length === 1;
   let lastErr=null;
   let prevFailure=null;
+  let totalAttempts=0;
   const queue=[...order];
   for(let i=0;i<queue.length;i++){
     const model=queue[i];
-    const attemptStartedAt=Date.now();
-    try{
-      status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
-        i===0?'Separate thinking session':prevFailure.detail);
-      const text=await callGemini(apiKey,model,parts,system,maxTokens);
-      let json;
-      try { json=parseModelJson(text); }
-      catch (parseErr) { throw Object.assign(parseErr,{parse:true,elapsedMs:Date.now()-attemptStartedAt}); }
-      if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt}); }
-      else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt});
-      return {json,model};
-    }catch(err){ lastErr=err;
-      prevFailure=stageFailureReason(err,MODEL_LABEL[model]);
-      const code=err?.status||0;
-      if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
-      // Busy: exponential backoff before switching model, so a
-      // capacity problem is not hammered. Shape/parse: next model
-      // immediately, waiting cannot fix our schema or its output.
-      // 429 quota on a judgement stage: Helium/Hydrogen/Flash share
-      // the busy free quota, Flash-Lite is the one that answered in
-      // live runs. Jump straight to it, no backoff, instead of
-      // burning minutes walking the chain (2027-01-02 synthesis).
-      if (err?.status === 429 && ['synthesis','critique','repair','question'].includes(stageKind)
-          && queue.includes('gemini-3.5-flash-lite') && model !== 'gemini-3.5-flash-lite') {
-        queue.splice(i + 1, queue.length, 'gemini-3.5-flash-lite');
-        status('judging', 'Quota busy, going straight to Flash-Lite',
-          'Skipping the busy chain, no fake verdict');
-        continue;
+    let busyRetries=0, shapeRetries=0;
+    for(;;){
+      totalAttempts++;
+      const attemptStartedAt=Date.now();
+      try{
+        const retrying = totalAttempts > 1;
+        status('judging', retrying?`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`:`${label} with ${MODEL_LABEL[model]}`,
+          !retrying?'Separate thinking session'
+            :`${prevFailure.detail.replace(', next model only','')}, attempt ${totalAttempts}`);
+        const sys = shapeRetries
+          ? system + '\nPrevious reply had the wrong shape. Return ONLY the exact JSON shape requested, no prose.'
+          : system;
+        const text=await callGemini(apiKey,model,parts,sys,maxTokens);
+        let json;
+        try { json=parseModelJson(text); }
+        catch (parseErr) { throw Object.assign(parseErr,{parse:true,elapsedMs:Date.now()-attemptStartedAt}); }
+        if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt}); }
+        else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt});
+        return {json,model};
+      }catch(err){ lastErr=err;
+        err.stageLabel=label; err.modelLabel=MODEL_LABEL[model];
+        err.attempts=totalAttempts;
+        prevFailure=stageFailureReason(err,MODEL_LABEL[model]);
+        const code=err?.status||0;
+        if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
+        // Same-model retry, chosen-ceiling single model only.
+        if (singleModel && isBusyError(err) && busyRetries < 2) {
+          busyRetries++;
+          const waitMs = busyBackoffMs(busyRetries - 1, backoffBaseMs);
+          if (waitMs > 0) {
+            status('judging', `Waiting ${Math.max(1,Math.round(waitMs / 1000))}s, ${MODEL_LABEL[model]} busy`,
+              `${prevFailure.detail.replace(', next model only','')}, retrying same model`);
+            await sleep(waitMs);
+          }
+          continue;
+        }
+        if (singleModel && (err?.shape || err?.parse) && shapeRetries < 1) {
+          shapeRetries++;
+          continue;
+        }
+        break;
       }
-      if (isBusyError(err) && i < queue.length - 1 && backoffBaseMs > 0) {
-        const waitMs = busyBackoffMs(i, backoffBaseMs);
-        status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
-          'Backing off before the next model, not hammering free quota');
-        await sleep(waitMs);
-      }
+    }
+    // Busy: exponential backoff before switching model, so a
+    // capacity problem is not hammered. Shape/parse: next model
+    // immediately, waiting cannot fix our schema or its output.
+    // 429 quota on a judgement stage: jump straight to Flash-Lite.
+    if (lastErr?.status === 429 && ['synthesis','critique','repair','question'].includes(stageKind)
+        && queue.includes('gemini-3.5-flash-lite') && queue[i] !== 'gemini-3.5-flash-lite') {
+      queue.splice(i + 1, queue.length, 'gemini-3.5-flash-lite');
+      status('judging', 'Quota busy, going straight to Flash-Lite',
+        'Skipping the busy chain, no fake verdict');
+      continue;
+    }
+    if (isBusyError(lastErr) && i < queue.length - 1 && backoffBaseMs > 0) {
+      const waitMs = busyBackoffMs(i, backoffBaseMs);
+      status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[queue[i]]} busy`,
+        'Backing off before the next model, not hammering free quota');
+      await sleep(waitMs);
     }
   }
   throw lastErr||new Error('stage failed');

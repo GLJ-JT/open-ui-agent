@@ -122,7 +122,7 @@ async function runJob(env, id, origin) {
     }
   } catch (err) {
     record.events.push({ type: 'error',
-      message: 'Check could not complete. Nothing was faked. Try again.' });
+      message: `Background check failed: ${String(err?.message || err).slice(0, 200)}. Nothing was faked. Try again.` });
     record.status = 'error';
     console.error('[OpenUIAgent] job failed:', String(err?.message || err).slice(0, 200));
   } finally {

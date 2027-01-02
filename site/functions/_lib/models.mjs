@@ -127,3 +127,21 @@ export async function callGemini(apiKey, model, parts, systemInstruction, maxOut
 }
 
 // fix_html is model output rendered in a sandboxed iframe client-side;
+
+// Exact final error for the user: stage, model, upstream kind/status,
+// elapsed and attempts. Never collapse a shape/parse/400 failure into
+// "may be busy" (2027-01-02 Flash-Lite run hid the real reason).
+export function checkErrorMessage(err) {
+  const stage = err?.stageLabel ? `${err.stageLabel}: ` : '';
+  const who = err?.modelLabel || 'Free model';
+  const reason = stageFailureReason(err, who).detail.replace(', next model only', '');
+  const attempts = Number(err?.attempts) > 1 ? `, ${err.attempts} attempts` : '';
+  let upstream = '';
+  try {
+    const parsed = JSON.parse(String(err?.raw || ''));
+    upstream = String(parsed?.error?.message || '').slice(0, 160);
+  } catch { /* raw was not JSON */ }
+  if (upstream && !/api[_ ]?key/i.test(upstream)) upstream = ` Upstream: ${upstream}`;
+  else upstream = '';
+  return `${stage}${reason}${attempts}.${upstream} Nothing was faked. Try again.`;
+}
