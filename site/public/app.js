@@ -732,7 +732,7 @@ const Render = {
     // Verdict first, report collapsed: Keep/Fix and any blocking
     // human input stay visible; brief, ideal, gaze and score are
     // evidence behind one disclosure, same for FAIL/PASS/ESCALATE.
-    const keepFix=`<div class="keepfix">${(d.fix||[]).length&&v.decision!=='PASS'?`<div class="dsec fix"><h3>Fix</h3><ul>${d.fix.map(f=>`<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul></div>`:''}
+    const keepFix=`<div class="keepfix ${v.decision.toLowerCase()}">${(d.fix||[]).length&&v.decision!=='PASS'?`<div class="dsec fix"><h3>Fix</h3><ul>${d.fix.map(f=>`<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul></div>`:''}
     ${(d.keep||[]).length?`<div class="dsec keep"><h3>Keep</h3><ul>${d.keep.map(k=>`<li>${esc(k)}</li>`).join('')}</ul></div>`:''}
 </div>${d.human_input?`<p class="body"><b>Human input needed:</b> ${esc(d.human_input)}</p>`:''}`;
     const details=`<details class="dmore"><summary>Brief, gaze and score ${score.total}/100${d.repair_score!=null?` to ${d.repair_score}/100 (${delta>=0?'+':''}${delta})`:''}</summary>

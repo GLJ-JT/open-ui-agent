@@ -1114,6 +1114,8 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appCss.includes('.previewhead{display:flex;align-items:center;gap:8px;margin-bottom:12px}'), 'verdict preview gap on 4px grid');
   assert.ok(appCss.includes('.seg{display:flex;background:#eaeaef;border-radius:999px;padding:4px}'), 'verdict seg padding on 4px grid');
   assert.ok(appCss.includes('.proof div{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:baseline}'), 'mobile stat labels share one column');
+  assert.ok(appJs.includes('<div class="keepfix ${v.decision.toLowerCase()}">'), 'keepfix carries decision for hierarchy parity');
+  assert.ok(appCss.includes('.keepfix.pass .dsec.keep li{color:#111113;font-weight:500}'), 'PASS Keep same content weight as FAIL Fix, same type and spacing');
   assert.ok(!/\.(verdictword|focal|proof b|dsec h3)\{[^}]*font-weight:700/.test(appCss), 'no 700 in verdict type');
   console.log('verdict format validation tests passed');
 }
