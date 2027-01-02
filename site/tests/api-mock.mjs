@@ -1,6 +1,6 @@
 // Local mock, no secrets, no network: node tests/api-mock.mjs
 import assert from 'node:assert';
-import { onRequestPost as chat } from '../functions/api/chat.js';
+import { onRequestPost as chat, scanCode, JOE_THINKING, REPAIR_SHAPE } from '../functions/api/chat.js';
 import {
   onRequestGet as feedbackGet,
   onRequestPost as feedbackPost,
@@ -67,5 +67,12 @@ assert.equal(res.status, 404); // no assets binding, clean error
 let scheduledPromise = null;
 await worker.scheduled({}, {}, { waitUntil(p) { scheduledPromise = p; } });
 await scheduledPromise;
+
+// Shadow rule: dirty single layer detected, layered token and none pass.
+assert.equal(scanCode('.m{box-shadow:0 12px 32px rgba(17,17,19,.16)}').dirty_shadows, 1);
+assert.equal(scanCode('.m{box-shadow:0 0 0 1px rgba(17,17,19,.05),0 1px 2px rgba(17,17,19,.04),0 12px 24px -6px rgba(17,17,19,.035)}').dirty_shadows, 0);
+assert.equal(scanCode('.c{box-shadow:none}.x{box-shadow:var(--shadow-menu)}').dirty_shadows, 0);
+assert.ok(JOE_THINKING.includes('dirty shadow'));
+assert.ok(REPAIR_SHAPE.includes('--shadow-menu') && REPAIR_SHAPE.includes('box-shadow:none'));
 
 console.log('api mock tests passed');

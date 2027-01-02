@@ -14,6 +14,7 @@ export const RULE_PACKS = {
       'Name AI tells plainly: equal cards, decorative gradients, tiny grey text, competing buttons.',
       'Audit hierarchy, type, colour, spacing, copy and states before suggesting decoration.',
       'Every finding needs visible evidence and the user doubt it creates.',
+      'Dirty shadow is an AI tell: one big grey blur halo on all sides, or shadow on flat cards. Floating surfaces only, layered contact penumbra ambient, ink tinted, negative spread.',
     ],
   },
   apple: {

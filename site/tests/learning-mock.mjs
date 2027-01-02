@@ -12,6 +12,10 @@ assert.ok(selectRulePacks({ scope: 'Desktop', message: 'dashboard sidebar' })
   .map(p => p.id).includes('taste'));
 assert.ok(selectRulePacks({ scope: 'Mobile', message: 'animation modal form dashboard' }).length <= 3);
 
+// Shadow rule rides the always-picked impeccable pack.
+assert.ok(selectRulePacks({ scope: 'Desktop', message: 'menu' })[0].rules
+  .some((r) => r.includes('Dirty shadow')));
+
 // Reflection gate: 2 same mistakes no, 3 yes, severe yes.
 assert.equal(shouldReflect({ clusters: { counts: { scope: 2 }, total: 2 } }).run, false);
 assert.equal(shouldReflect({ clusters: { counts: { scope: 3 }, total: 3 } }).run, true);
@@ -49,7 +53,7 @@ const fetchImpl = async (url) => {
     ? JSON.stringify({ lesson_text: 'Dark surface repair text must be white or near white, checked pair by pair.',
         why: 'Three repairs shipped invisible text.', risk: 'Could flatten brand colour.' })
     : JSON.stringify({ decision: EVAL_CASES[calls - 2].expect, scope: EVAL_CASES[calls - 2].scope,
-        focal: 'contrast attention decision forecast pay primary desktop screen label', evidence: ['contrast'] });
+        focal: 'contrast attention decision forecast pay primary desktop screen label shadow', evidence: ['contrast'] });
   return { ok: true, text: async () => JSON.stringify(
     { candidates: [{ content: { parts: [{ text }] } }] }) };
 };

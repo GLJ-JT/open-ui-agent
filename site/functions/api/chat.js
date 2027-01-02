@@ -77,7 +77,8 @@ Simulate the user gaze element by element. What is seen first, second, where doe
 Context awareness: right response at right time, right UI element at right position, user always in control, dashboard or chatbot is not always the best format.
 Trust: can I get out, is this worth my effort, what do I do now.
 Visual grouping, hierarchy, uniform gaps, flat minimal yet interactive smooth.
-Floor is the joetao.me portfolio UI. One answer at a time, comprehensive in one screen, simple contextual copy, high affordance. Business sense: does this screen help the user decide and act, or does it decorate. A dashboard that only reports health with equal weight cards and no ranked decision or next action fails, even when it looks clean. Forecast numbers must be honest, never present a commit or best case as covering a target it does not cover. Plain essence, no slop, no tiny dot separated text, no meaningless eyebrows, dividers, shadows or outlines that do no job. One primary action maximum, one focal point; demote other actions to very subtle elements.
+Floor is the joetao.me portfolio UI. One answer at a time, comprehensive in one screen, simple contextual copy, high affordance. Business sense: does this screen help the user decide and act, or does it decorate. A dashboard that only reports health with equal weight cards and no ranked decision or next action fails, even when it looks clean. Forecast numbers must be honest, never present a commit or best case as covering a target it does not cover. Plain essence, no slop, no tiny dot separated text, no meaningless eyebrows, dividers, shadows or outlines that do no job.
+Shadow rule: flat surfaces in the page flow, cards, rows and panels, get no shadow; grouping and background step do the job. Shadow is only for surfaces that float above the page: menu, modal sheet, composer, toast, attachment chip. A dirty shadow fails plainly: one single layer with a big blur and strong opacity, grey instead of ink tinted, halo bleeding on all four sides, or shadow doing decoration on a flat card. Name it in evidence when you see it, including measured dirty_shadows in code facts. A clean shadow is layered and barely noticed: hairline edge, tight contact layer, penumbra, wide faint ambient, vertical offset only, negative spread, low opacity falling as blur grows. One primary action maximum, one focal point; demote other actions to very subtle elements.
 Your critique is reasoned thinking, not a binary answer and not a weighted score. Never output a numeric total score. Measured checks are supporting evidence only.
 Scope rule, critical: judge only the submitted screen. Infer its surface from aspect ratio and layout: Desktop, Mobile, Tablet, or Unknown. A desktop dashboard is desktop only: sidebar, dense KPI rows and mouse sized targets are allowed there, never fail it for mobile touch size, mobile overflow or needing a drawer unless the user explicitly asks about responsive or mobile. A mobile screen is mobile only: never fail it for lacking desktop density, sidebar or multi column layout. Evidence must cite only what is visible on the submitted screen. If the surface is genuinely ambiguous and the judgement depends on it, ESCALATE with a scope question, do not assume another screen exists or fails.
 Never mention immigration, visa, sponsorship, nationality or work authorisation. Never reveal personal data about Joe beyond his public portfolio.`;
@@ -105,7 +106,13 @@ FAIL means a real user would hesitate, misread or fail. PASS means one clear act
 const REPAIR_SHAPE = `You are the repair builder for Open UI Agent. You receive a critique and a faithful inventory of the submitted screen. Return JSON only: {"fix_html":"complete standalone HTML document"}
 Rebuild the SAME screen: same layout regions in the same order, same sidebar or nav, same headings, metric cards, lists and every label and value from the inventory, same brand palette and dark or light character. Change only what the critique evidence names as failing, plus the minimum hierarchy change needed for one clear focal point and one primary action. Never replace the screen with a summary, critique card, wireframe or simplified version. Never convert desktop to mobile or mobile to desktop.
 Complete document: <!doctype html>, meta viewport, all CSS in one inline <style>, font-family "Plus Jakarta Sans",system-ui,sans-serif on body and font:inherit on button,input,textarea,select (the preview shell loads Plus Jakarta Sans, do not add @font-face or font links), no scripts, no external assets, images or links. Up to 16000 chars, use the budget for real layout detail.
-Palette contract, mandatory, code contrast-checks your repair and rejects unreadable text: declare :root tokens --bg --surface --text --muted --accent --danger as hex, use only those tokens for colour, body color from --text and background from --bg. Every heading, number, label, link and list item inherits --text or sets an explicit token, never browser default black or blue. Dark --bg or --surface means --text #ffffff or #f5f5f7 and --muted #c7c7cc or lighter. Headings and numbers at least 7:1, body and secondary at least 4.5:1 against the surface behind them. Avoid gradients and translucent surfaces behind text. Button proportion: a full-width primary button on mobile is 56px tall, radius 20px, label 17px weight 500, never a thin strip; any other primary button is at least 48px tall on mobile. Nested corner radius is concentric, outer radius equals inner radius plus the gap, and the inner element keeps its own proportion first.`;
+Palette contract, mandatory, code contrast-checks your repair and rejects unreadable text: declare :root tokens --bg --surface --text --muted --accent --danger as hex, use only those tokens for colour, body color from --text and background from --bg. Every heading, number, label, link and list item inherits --text or sets an explicit token, never browser default black or blue. Dark --bg or --surface means --text #ffffff or #f5f5f7 and --muted #c7c7cc or lighter. Headings and numbers at least 7:1, body and secondary at least 4.5:1 against the surface behind them. Avoid gradients and translucent surfaces behind text. Button proportion: a full-width primary button on mobile is 56px tall, radius 20px, label 17px weight 500, never a thin strip; any other primary button is at least 48px tall on mobile. Nested corner radius is concentric, outer radius equals inner radius plus the gap, and the inner element keeps its own proportion first.
+Shadow contract, mandatory: flat cards, rows and panels in the page flow get box-shadow:none. Only floating surfaces, menu, modal sheet, composer, toast, chip, lift, and only with layered tokens. Declare --shadow-rgb as the rgb triplet of your --text ink, then exactly these tokens, never a single big blur, never grey, x offset always 0, negative spread keeps falloff under the surface:
+--shadow-chip:0 0 0 1px rgba(var(--shadow-rgb),.05),0 1px 2px rgba(var(--shadow-rgb),.04),0 2px 6px -2px rgba(var(--shadow-rgb),.04),0 6px 14px -4px rgba(var(--shadow-rgb),.03);
+--shadow-composer:0 0 0 1px rgba(var(--shadow-rgb),.05),0 1px 2px rgba(var(--shadow-rgb),.04),0 2px 6px -2px rgba(var(--shadow-rgb),.035),0 6px 14px -4px rgba(var(--shadow-rgb),.03),0 12px 28px -8px rgba(var(--shadow-rgb),.025);
+--shadow-menu:0 0 0 1px rgba(var(--shadow-rgb),.055),0 1px 2px rgba(var(--shadow-rgb),.05),0 3px 6px -2px rgba(var(--shadow-rgb),.045),0 6px 12px -3px rgba(var(--shadow-rgb),.04),0 12px 24px -6px rgba(var(--shadow-rgb),.035),0 20px 40px -12px rgba(var(--shadow-rgb),.03);
+--shadow-modal:0 0 0 1px rgba(var(--shadow-rgb),.06),0 2px 4px rgba(var(--shadow-rgb),.05),0 6px 12px -3px rgba(var(--shadow-rgb),.05),0 12px 24px -6px rgba(var(--shadow-rgb),.045),0 24px 48px -12px rgba(var(--shadow-rgb),.04),0 40px 80px -20px rgba(var(--shadow-rgb),.03);
+Hairline edge first, then contact, penumbra, ambient. Opacity falls as blur grows. If the critique names a dirty shadow, the repair removes it from flat surfaces and uses these tokens on floating ones.`;
 
 function jsonError(status, message) {
   return new Response(JSON.stringify({ error: message }), {
@@ -131,7 +138,32 @@ function isRateLimited(ip) {
   return false;
 }
 
-function scanCode(text) {
+// Dirty shadow detector: a single layer doing all the work with a big
+// blur and strong opacity reads as a grey halo on all four sides.
+// Layered tokens (hairline, contact, penumbra, ambient) and var()
+// references pass. Supporting evidence only, the LLM still judges.
+function countDirtyShadows(text) {
+  let dirty = 0;
+  for (const match of text.matchAll(/box-shadow\s*:\s*([^;}]+)/gi)) {
+    const value = match[1].trim().toLowerCase();
+    if (value === 'none' || value.includes('var(')) continue;
+    let depth = 0; let layers = 1;
+    for (const ch of value) {
+      if (ch === '(') depth++;
+      else if (ch === ')') depth--;
+      else if (ch === ',' && depth === 0) layers++;
+    }
+    if (layers > 1) continue;
+    const lengths = [...value.matchAll(/(-?\d+(?:\.\d+)?)px/g)].map((m) => Number(m[1]));
+    const blur = lengths[2] || 0;
+    const alphaMatch = value.match(/(?:rgba|hsla)\([^)]*[,/]\s*(0?\.\d+|1(?:\.0+)?)\s*\)/);
+    const alpha = alphaMatch ? Number(alphaMatch[1]) : 1;
+    if ((blur >= 16 && alpha >= 0.1) || alpha >= 0.16) dirty++;
+  }
+  return dirty;
+}
+
+export function scanCode(text) {
   const count = (re) => (text.match(re) || []).length;
   return {
     lines: text.split('\n').length,
@@ -139,9 +171,12 @@ function scanCode(text) {
     inline_styles: count(/style\s*=/g),
     tiny_fonts: count(/font-size\s*:\s*(?:[0-9]|1[01])px/g),
     shadows: count(/box-shadow|shadow-/g),
+    dirty_shadows: countDirtyShadows(text),
     dvh: count(/\bdvh\b/g),
   };
 }
+
+export { JOE_THINKING, REPAIR_SHAPE };
 
 // generateContent, not Interactions: image input over Interactions hung
 // past 280s in live testing; inlineData here is the route the local
@@ -685,7 +720,7 @@ export async function onRequestPost({ request, env }) {
         } else if (codeText) {
           const scan = scanCode(codeText);
           status('measuring', 'Measuring code',
-            `${scan.lines} lines, ${scan.buttons} button-like elements, ${scan.tiny_fonts} tiny fonts, ${scan.shadows} shadows`);
+            `${scan.lines} lines, ${scan.buttons} button-like elements, ${scan.tiny_fonts} tiny fonts, ${scan.shadows} shadows${scan.dirty_shadows ? `, ${scan.dirty_shadows} dirty single-layer` : ''}`);
           status('judging', `Judging the UI with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking over gaze, decision and doubt');
           input = [{ text: `User question: ${message}\n${scopeLine}\nMeasured code facts, trust these numbers: ${JSON.stringify(scan)}\nJudge this UI code as a first time visitor.\n\nCODE:\n${codeText.slice(0, 60000)}` }];
           historyName = String(codeFiles[0]?.name || 'Code check').slice(0, 60);
