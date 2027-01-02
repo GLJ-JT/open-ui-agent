@@ -2,7 +2,7 @@
 
 Origin. This file and `rules/tokens.json` in `GLJ-JT/open-ui-agent` are the single source of truth for Joe Tao UI rules. Origin wins every conflict. Portfolio copies, design-system copies, site CSS and repair prompt lines are generated from here by `site/scripts/sync-joe-ui.mjs`. Never edit a copy.
 
-Version 1.7.0. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
+Version 1.7.1. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
 
 ## Must rules
 
@@ -61,15 +61,15 @@ blind brief ─┘        ─> greyscale workbench redesign ─> rescore
 
 ### Timeout budgets
 
-Free models only, best first Helium, Hydrogen, Flash, Flash-Lite. A picked model is a ceiling: earlier models are skipped entirely, fallback only goes down from the pick. Each stage reserves a slice for every later fallback, so a hung model cannot eat the stage. Retry thinking lines name the exact failure: busy (503), quota busy (429), timed out after Ns, reply shape invalid, reply not valid JSON, network or upstream error. Never one vague combined label.
+Free models only, best first Helium, Hydrogen, Flash, Flash-Lite. 120s per model attempt inside a 240s stage cap, 30s reserved per later fallback so a hung model cannot starve the chain. A picked model is a ceiling: earlier models are skipped entirely, fallback only goes down from the pick, picked Flash attempts run 120/120s and picked Flash-Lite gets one full 120s attempt. Retry thinking lines name the exact failure and attempt limit: busy (503), quota busy (429), timed out after Ns, reply shape invalid, reply not valid JSON, network or upstream error. Never one vague combined label.
 
-| Stage | Budget | Per-model caps Helium/Hydrogen/Flash/Flash-Lite |
+| Stage | Budget | Attempts if every model hangs |
 |---|---|---|
-| Inventory, parallel pocket | 50s | 20/14/9/12s slices |
-| Blinded brief, parallel pocket | 35s | 14/10/7/9s slices |
-| Synthesis, gaze, score, keep/fix | 60s | 24/16/11/14s slices |
-| Critique fallback if dissection fails | 40s | 16/12/8/10s slices |
-| Redesign repair, heartbeat every 10s | 90s total | 45/25/15/15s caps |
-| Rescore, same rubric | 30s | 12/9/6/8s slices |
+| Inventory, parallel pocket | 240s | 120/60/30/30s |
+| Blinded brief, parallel pocket | 240s | 120/60/30/30s |
+| Synthesis, gaze, score, keep/fix | 240s | 120/60/30/30s |
+| Critique fallback if dissection fails | 240s | 120/60/30/30s |
+| Redesign repair, heartbeat every 10s | 360s total | 120s per attempt |
+| Rescore, same rubric | 240s | 120/60/30/30s |
 
-Parallel pockets wall time is the slower pocket, about 50s worst case, not inventory plus brief. Critique is shown before redesign starts, so the user never waits on repair to see the verdict. Client watchdog is 180s; nothing loads forever.
+Parallel pockets wall time is the slower pocket, 240s worst case, not inventory plus brief. Critique is shown before redesign starts, so the user never waits on repair to see the verdict. Client watchdog is 735s before critique (parallel pockets + synthesis + critique fallback + buffer) and 615s from critique (360s repair + 240s rescore + buffer); nothing loads forever.

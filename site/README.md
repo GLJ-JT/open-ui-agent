@@ -46,22 +46,27 @@ inventory  ─┐
 blind brief ─┘        ─> greyscale workbench redesign ─> rescore
 ```
 
-| Stage | Budget | Per-model caps Helium/Hydrogen/Flash/Flash-Lite |
+| Stage | Budget | Attempts if every model hangs |
 |---|---|---|
-| Inventory, parallel pocket | 50s | 20/14/9/12s slices |
-| Blinded brief, parallel pocket | 35s | 14/10/7/9s slices |
-| Synthesis, gaze, score, keep/fix | 60s | 24/16/11/14s slices |
-| Critique fallback if dissection fails | 40s | 16/12/8/10s slices |
-| Redesign repair, heartbeat every 10s | 90s total | 45/25/15/15s caps |
-| Rescore, same rubric | 30s | 12/9/6/8s slices |
+| Inventory, parallel pocket | 240s | 120/60/30/30s |
+| Blinded brief, parallel pocket | 240s | 120/60/30/30s |
+| Synthesis, gaze, score, keep/fix | 240s | 120/60/30/30s |
+| Critique fallback if dissection fails | 240s | 120/60/30/30s |
+| Redesign repair, heartbeat every 10s | 360s total | 120s per attempt |
+| Rescore, same rubric | 240s | 120/60/30/30s |
 
-One attempt per model per stage, fallback slice reserved so a hung
-model cannot eat the stage. Retry thinking lines name the exact
-failure: busy (503), quota busy (429), timed out after Ns, reply
-shape invalid, reply not valid JSON, network or upstream error.
-Pass is rescore improvement of 15 or more AND no critical issue,
-maximum 2 redesign iterations. Critique shows before redesign;
-client watchdog 180s. Origin rule: `rules/joe-ui-standard.md`.
+120s per model attempt inside a 240s stage cap, 30s reserved per
+later fallback so a hung model cannot starve the chain. A picked
+model is a ceiling: picked Flash attempts run 120/120s, picked
+Flash-Lite gets one full 120s attempt. Retry thinking lines name
+the exact failure and the attempt limit: busy (503), quota busy
+(429), timed out after Ns, reply shape invalid, reply not valid
+JSON, network or upstream error. Pass is rescore improvement of
+15 or more AND no critical issue, maximum 2 redesign iterations.
+Critique shows before redesign. Client watchdog: 735s before
+critique (parallel pockets + synthesis + fallback, plus buffer),
+615s from critique (360s repair + 240s rescore, plus buffer).
+Origin rule: `rules/joe-ui-standard.md`.
 
 Font note: Plus Jakarta Sans loads from joetao.me font files, the
 only portfolio dependency left. Self-host the two woff2 files under

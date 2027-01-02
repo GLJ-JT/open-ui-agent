@@ -48,12 +48,17 @@ const MAX_CODE_CHARS = 200_000;
 const MAX_MESSAGE_CHARS = 2000;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX_REQUESTS = 12;
-// Repair hard deadlines: a hung free model must never load forever.
-// 45s per model call, 90s total across models and gate rebuilds,
+// Model deadlines (Joe, 2027-01-02): 120s per attempt. A stage is
+// capped at 240s so fallback still gets time: Auto attempts are
+// 120/60/30/30s if every model hangs, a picked Flash gets 120/120s,
+// picked Flash-Lite gets the full 120s and no earlier model runs.
+// Repair is capped at 360s across attempts and gate rebuilds,
 // heartbeat status every 10s. Env overrides only ever shorten these
 // (simulated-hang tests), never extend past the caps.
-const REPAIR_MODEL_TIMEOUT_MS = 45_000;
-const REPAIR_TOTAL_MS = 90_000;
+export const MODEL_ATTEMPT_TIMEOUT_MS = 120_000;
+export const STAGE_TOTAL_MS = 240_000;
+const REPAIR_MODEL_TIMEOUT_MS = MODEL_ATTEMPT_TIMEOUT_MS;
+export const REPAIR_TOTAL_MS = 360_000;
 const REPAIR_HEARTBEAT_MS = 10_000;
 const cappedMs = (value, cap, floor) => {
   const n = Number(value);
@@ -97,13 +102,14 @@ export function stageFailureReason(err, prevModelLabel) {
   if (code) return { kind: 'error', detail: `${who} error (${code}), next model only` };
   return { kind: 'error', detail: `${who} failed, next model only` };
 }
-// Critique deadline: Helium gets the longest window, later models keep
-// a guaranteed slice so a hung best model cannot eat every fallback.
-// Caps sum to the total; fast busy errors hand their slice onward.
-const CRITIQUE_MODEL_CAPS_MS = [60_000, 45_000, 30_000, 30_000];
-const CRITIQUE_TOTAL_MS = CRITIQUE_MODEL_CAPS_MS.reduce((a, b) => a + b, 0);
-// Repair slices inside the 90s total, same principle.
-const REPAIR_MODEL_CAPS_MS = [45_000, 25_000, 15_000, 15_000];
+// Reserve 30s for each later fallback inside a stage/repair total,
+// so the first attempt can use its full 120s without starving the
+// chain. Fast busy/shape failures hand their unused time onward.
+export function attemptTimeoutMs({ remainingMs, laterCount, totalMs,
+  attemptMs = MODEL_ATTEMPT_TIMEOUT_MS }) {
+  const reserveEach = Math.min(30_000, Math.floor(totalMs / 8));
+  return Math.max(0, Math.min(attemptMs, remainingMs - reserveEach * laterCount));
+}
 
 const JOE_THINKING = `Joe Tao thinking model, this is how you judge:
 Predict the user gaze element by element. This is a prediction from layout, size and contrast, never a measurement: no eye tracking was run, never present predicted gaze, alertness, time or mood as measured fact. What is seen first, second, where does the eye hesitate, what decision must the user make, what doubt appears.
@@ -272,7 +278,7 @@ export { JOE_THINKING, REPAIR_SHAPE };
 // generateContent, not Interactions: image input over Interactions hung
 // past 280s in live testing; inlineData here is the route the local
 // image-referee already proves. responseMimeType forces JSON verdicts.
-async function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144, timeoutMs = 60000) {
+async function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144, timeoutMs = MODEL_ATTEMPT_TIMEOUT_MS) {
   let response;
   try {
     response = await fetch(
@@ -863,29 +869,25 @@ export function sanitizeDissection(d) {
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
-export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,caps=[24000,16000,11000,14000],totalMs=60000,validate=null,coerce=null,preferModel=null}) {
+export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,totalMs=STAGE_TOTAL_MS,validate=null,coerce=null,preferModel=null}) {
   const order = modelOrder(preferModel);
-  // Stage budget: slices proportional to caps, sum to totalMs, so the
-  // last model (Flash-Lite) always keeps a guaranteed slice and one
-  // hung/invalid model can never eat the whole stage. Fast failures
-  // hand their unused slice onward. One attempt per model: shape or
-  // parse failure moves straight to the next model, never a same-model
-  // retry loop across every model.
-  const capOf=(m)=>caps[FREE_MODELS.indexOf(m)]||12000;
-  const capSum=order.reduce((a,m)=>a+capOf(m),0);
-  const sliceOf=(m)=>Math.max(3000,Math.round(totalMs*capOf(m)/capSum));
+  // 120s per attempt inside a 240s stage cap. Reserve 30s per later
+  // fallback: Auto hangs run 120/60/30/30s, picked Flash 120/120s,
+  // picked Flash-Lite one full 120s attempt. Fast failures hand
+  // unused time onward. One attempt per model, no same-model retry.
   const deadline=Date.now()+totalMs;
   let lastErr=null;
   let prevFailure=null; // {kind, detail} of the model before this one
   for(let i=0;i<order.length;i++){
     const model=order[i];
-    const reserve=order.slice(i+1).reduce((a,m)=>a+sliceOf(m),0);
-    const timeoutMs=Math.min(sliceOf(model)+Math.max(0,(deadline-Date.now())-reserve-sliceOf(model)),deadline-Date.now()-reserve);
+    const timeoutMs=attemptTimeoutMs({remainingMs:deadline-Date.now(),
+      laterCount:order.length-i-1,totalMs});
     if(timeoutMs<2500 && i<order.length-1) continue;
     if(deadline-Date.now()<2500) break;
     try{
       status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
-        i===0?'Separate thinking session':prevFailure.detail);
+        i===0?`Separate thinking session, up to ${Math.round(timeoutMs/1000)}s`
+          :`${prevFailure.detail}, up to ${Math.round(timeoutMs/1000)}s`);
       const text=await callGemini(apiKey,model,parts,system,maxTokens,Math.max(2500,timeoutMs));
       let json;
       try { json=parseModelJson(text); }
@@ -964,14 +966,11 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
       for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
         const model = repairOrder[modelIndex];
         if (remaining() <= minCallMs) { timedOut = true; break; }
-        // Reserve a slice for every later fallback: a hung Helium may
-        // use its cap, never the whole budget. Slices scale down with
-        // shortened test budgets.
-        const scale = Math.min(1, totalMs / REPAIR_TOTAL_MS);
-        const cap = Math.min(modelMs, Math.max(minCallMs, REPAIR_MODEL_CAPS_MS[FREE_MODELS.indexOf(model)] * scale));
-        const reserve = repairOrder.slice(modelIndex + 1)
-          .reduce((a, m) => a + REPAIR_MODEL_CAPS_MS[FREE_MODELS.indexOf(m)] * scale, 0);
-        const timeoutMs = Math.min(cap, remaining() - reserve);
+        // 120s per repair attempt inside the 360s repair cap, with
+        // 30s reserved per later fallback (scaled for test budgets).
+        const timeoutMs = attemptTimeoutMs({ remainingMs: remaining(),
+          laterCount: repairOrder.length - modelIndex - 1,
+          totalMs: Math.min(totalMs, STAGE_TOTAL_MS), attemptMs: modelMs });
         if (timeoutMs < minCallMs) continue;
         currentRepairModel = model;
         if (attempt > 0 || model !== repairOrder[0]) {
@@ -1012,7 +1011,7 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
           const rubric=(verdict.dissection.score?.breakdown||[]).map((x)=>({part:x.part,max:x.max}));
           const rs = await callStage({apiKey,status,label:'Rescoring repair',
             parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nFrame ${vp.width}x${vp.height} aspect ${vp.aspect}, submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}. Deterministic criticals already found: ${JSON.stringify(detCriticals)}\nCompleteness checklist:\n${inventoryChecklist(verdict.inventory).join('\n')}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
-            system:RESCORE_SHAPE,maxTokens:900,caps:[12000,9000,6000,8000],totalMs:30000,
+            system:RESCORE_SHAPE,maxTokens:900,
             preferModel:verdict.dissection.score_standard?.model_id||null,
             validate:(j)=>Array.isArray(j.breakdown)&&j.breakdown.length>0});
           const afterBreakdown=rs.json.breakdown.slice(0,6).map((x)=>({
@@ -1239,11 +1238,11 @@ export async function onRequestPost({ request, env }) {
             const [invResult, briefResult] = await Promise.allSettled([
               callStage({apiKey,status,preferModel,label:'Reading sections',
                 parts:input, system:INVENTORY_SHAPE, maxTokens:2600,
-                caps:[20000,14000,9000,12000], totalMs:50000,
+                
                 coerce:coerceInventoryStage}),
               callStage({apiKey,status,preferModel,label:'Writing blinded brief',
                 parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
-                system:BLINDED_BRIEF_SHAPE, maxTokens:1000, caps:[14000,10000,7000,9000], totalMs:35000,
+                system:BLINDED_BRIEF_SHAPE, maxTokens:1000,
                 validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)}),
             ]);
             if (invResult.status === 'rejected') throw invResult.reason;
@@ -1261,7 +1260,7 @@ export async function onRequestPost({ request, env }) {
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
             const synth = await callStage({apiKey,status,preferModel,label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
-              system:synthSystem, maxTokens:3000, caps:[24000,16000,11000,14000], totalMs:60000,
+              system:synthSystem, maxTokens:3000,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(synth.json), scopeHint);
             if (!verdict.inventory || !verdict.inventory.regions?.length) verdict.inventory = inventory;
@@ -1284,7 +1283,7 @@ export async function onRequestPost({ request, env }) {
             status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
           } else {
             const stage = await callStage({apiKey,status,preferModel,label:'Judging the question',
-              parts:input, system:systemInstruction, maxTokens:2500,totalMs:60000,
+              parts:input, system:systemInstruction, maxTokens:2500,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(stage.json), scopeHint);
             verdict.model = MODEL_LABEL[stage.model];
@@ -1294,13 +1293,13 @@ export async function onRequestPost({ request, env }) {
         } catch (err) { lastErr = err; console.warn('[OpenUIAgent] dissection failed:', String(err?.status||err).slice(0,160));
           // Critique first fallback: dissection is enrichment, never a
           // gate. One bounded single-call verdict so the user still
-          // gets a critique instead of a 180s timeout card.
+          // gets a critique instead of a timeout card.
           if ((imagePart || codeText) && !verdict) {
             try {
               status('judging','Dissection unavailable, judging directly','Critique first, no fake dissection');
               const fb = await callStage({apiKey,status,preferModel,label:'Judging the UI',
                 parts:input, system:systemInstruction, maxTokens:2500,
-                caps:[16000,12000,8000,10000], totalMs:40000,
+                
                 validate:(j)=>Boolean(j?.decision&&j?.focal)});
               verdict = parseVerdict(JSON.stringify(fb.json), scopeHint);
               verdict.model = MODEL_LABEL[fb.model];

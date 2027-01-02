@@ -21,7 +21,7 @@ import {
 import { EVAL_CASES, scoreEvalAnswer, summariseEval } from '../functions/_lib/eval-cases.mjs';
 import { shouldReflect, reflectionPrompt, parseReflection, evalPrompt } from '../functions/_lib/reflection.mjs';
 
-const MODEL_TIMEOUT_MS = 45_000;
+const MODEL_TIMEOUT_MS = 120_000; // 120s per attempt, Joe 2027-01-02
 
 async function callGemini(env, prompt, fetchImpl) {
   const apiKey = String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim();

@@ -362,3 +362,40 @@ assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
   assert.ok(!chatSrc.includes('was busy or timed out'));
 }
 console.log('retry label / parallel pocket tests passed');
+
+// 120s per attempt (Joe, 2027-01-02): stage cap 240s, repair cap
+// 360s, fallback reserve keeps later models alive, picked ceiling.
+{
+  const { MODEL_ATTEMPT_TIMEOUT_MS, STAGE_TOTAL_MS, REPAIR_TOTAL_MS,
+    attemptTimeoutMs } = await import('../functions/api/chat.js');
+  assert.equal(MODEL_ATTEMPT_TIMEOUT_MS, 120000);
+  assert.equal(STAGE_TOTAL_MS, 240000);
+  assert.equal(REPAIR_TOTAL_MS, 360000);
+  // Auto chain, every model hangs: 120/60/30/30 inside 240s.
+  assert.equal(attemptTimeoutMs({remainingMs:240000,laterCount:3,totalMs:240000}),120000);
+  assert.equal(attemptTimeoutMs({remainingMs:120000,laterCount:2,totalMs:240000}),60000);
+  assert.equal(attemptTimeoutMs({remainingMs:60000,laterCount:1,totalMs:240000}),30000);
+  assert.equal(attemptTimeoutMs({remainingMs:30000,laterCount:0,totalMs:240000}),30000);
+  // Picked Flash: 120/120. Picked Flash-Lite: one full 120.
+  assert.equal(attemptTimeoutMs({remainingMs:240000,laterCount:1,totalMs:240000}),120000);
+  assert.equal(attemptTimeoutMs({remainingMs:240000,laterCount:0,totalMs:240000}),120000);
+  assert.equal(stageFailureReason({timeout:true,timeoutMs:120000},'Helium').detail,
+    'Helium timed out after 120s, next model only');
+  // Thinking label states the attempt limit.
+  const details = []; const rf = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify(
+    {candidates:[{content:{parts:[{text:'{"decision":"PASS","focal":"ok"}'}]}}]}),
+    {status:200, headers:{'content-type':'application/json'}});
+  try {
+    await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+      status:(s,l,d)=>details.push(d), label:'Reading sections',
+      preferModel:'gemini-3.5-flash-lite', validate:(j)=>Boolean(j?.decision)});
+    assert.ok(details[0].includes('up to 120s'), details.join(' | '));
+  } finally { globalThis.fetch = rf; }
+  const { readFileSync } = await import('node:fs');
+  const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(indexHtml.includes('615000') && indexHtml.includes('735000'));
+  assert.ok(indexHtml.includes('Stops at 360s'));
+  assert.ok(!indexHtml.includes('105000') && !indexHtml.includes('180000'));
+}
+console.log('120s timeout tests passed');
