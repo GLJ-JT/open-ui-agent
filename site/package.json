@@ -4,7 +4,7 @@
   "scripts": {
     "deploy": "npx wrangler deploy",
     "dev": "npx wrangler dev",
-    "test": "node --check public/app.js && node tests/learning-mock.mjs && node tests/api-mock.mjs"
+    "test": "node --check public/app.js && node tests/pasted-html.mjs && node tests/learning-mock.mjs && node tests/api-mock.mjs"
   },
   "type": "module"
 }

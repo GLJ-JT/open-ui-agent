@@ -165,6 +165,58 @@ const Attachments = {
   }
 };
 
+
+/* Pasted HTML buried in chat text -> code attachment.
+   Structural signals required so a lone <button> mention in a
+   question stays a question. Largest coherent block wins. */
+/* PASTED_HTML_EXTRACTOR_START */
+function extractPastedHtml(text) {
+  const src = String(text || '');
+  const signals = (html) => {
+    const tags = [...html.matchAll(/<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi)].map(m => m[1].toLowerCase());
+    const structural = tags.filter(t => ['html','body','main','header','footer','nav','section','article','aside','div','form','table','ul','ol','figure'].includes(t)).length;
+    const closing = (html.match(/<\/[a-z][a-z0-9-]*\s*>/gi) || []).length;
+    const styled = /\b(?:style|class|id)\s*=/i.test(html) || /<style[\s>]/i.test(html);
+    return { tags: tags.length, structural, closing, styled,
+      doc: /<!doctype\s+html|<html[\s>]/i.test(html) };
+  };
+  const qualifies = (html, fenced) => {
+    const g = signals(html);
+    if (g.doc) return g.tags >= 3;
+    if (fenced) return g.tags >= 2 && g.closing >= 1 && (g.structural >= 1 || g.styled);
+    return html.length >= 80 && g.tags >= 5 && g.structural >= 2 && g.closing >= 3 && g.styled;
+  };
+  const finish = (html, start, end) => {
+    const prose = (src.slice(0, start) + '\n' + src.slice(end))
+      .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    return { html: html.trim().slice(0, 200000), prose };
+  };
+  // Code fences first: ```html ... ``` anywhere in the message.
+  for (const m of src.matchAll(/```(?:html|htm)?[ \t]*\n([\s\S]*?)```/gi)) {
+    if (qualifies(m[1], true)) return finish(m[1], m.index, m.index + m[0].length);
+  }
+  // Full document buried in prose.
+  const docStart = src.search(/<!doctype\s+html|<html[\s>]/i);
+  if (docStart >= 0) {
+    const close = src.toLowerCase().lastIndexOf('</html>');
+    const end = close >= docStart ? close + 7 : src.length;
+    const html = src.slice(docStart, end);
+    if (qualifies(html, false)) return finish(html, docStart, end);
+  }
+  // Fragment: first structural tag to last closing tag.
+  const first = src.search(/<(?:main|header|footer|nav|section|article|aside|div|form|table|ul|ol|figure|body)\b[^>]*>/i);
+  if (first >= 0) {
+    let end = -1;
+    for (const m of src.matchAll(/<\/[a-z][a-z0-9-]*\s*>/gi)) end = m.index + m[0].length;
+    if (end > first) {
+      const html = src.slice(first, end);
+      if (qualifies(html, false)) return finish(html, first, end);
+    }
+  }
+  return null;
+}
+/* PASTED_HTML_EXTRACTOR_END */
+
 /* ---------- 5. Referee domain layer ---------- */
 const Domain = {
   samples: {
@@ -579,22 +631,24 @@ const Preview = {
     return scope === 'Desktop' ? [1440, 900]
       : scope === 'Tablet' ? [1024, 768] : [390, 844];
   },
-  register(fixHtml, beforeImg, scope, viewport) {
+  register(fixHtml, beforeImg, scope, viewport, opts = {}) {
     const id = 'pv' + (++this.seq);
     const doc = this.buildDoc(fixHtml);
     this.docs.set(id, { doc, beforeImg: beforeImg || null,
+      beforeDoc: opts.beforeHtml ? this.buildDoc(opts.beforeHtml) : null,
+      label: opts.label || null,
       scope: scope || 'Mobile', viewport: viewport || null });
     return id;
   },
   card(id) {
     const entry = this.docs.get(id);
-    const toggle = entry && entry.beforeImg
+    const toggle = entry && (entry.beforeImg || entry.beforeDoc)
       ? `<div class="seg" role="group" aria-label="Before or after">
            <button data-action="preview-toggle" data-id="${id}" data-view="before" aria-pressed="false">Before</button>
            <button data-action="preview-toggle" data-id="${id}" data-view="after" aria-pressed="true">After</button></div>` : '';
     const [fw, fh] = this.frameSize(entry && entry.scope, entry && entry.viewport);
     return `<div class="preview" data-preview="${id}">
-      <div class="previewhead"><span class="plabel">Preview, ${(entry && entry.scope || 'Mobile').toLowerCase()} ${fw}×${fh}, controls show states, not live</span>${toggle}</div>
+      <div class="previewhead"><span class="plabel">${entry && entry.label ? esc(entry.label) : `Preview, ${(entry && entry.scope || 'Mobile').toLowerCase()} ${fw}×${fh}, controls show states, not live`}</span>${toggle}</div>
       <div class="phonewrap"><div class="phone" data-fw="${fw}" data-fh="${fh}" style="width:${fw}px;height:${fh}px"><iframe title="Fix preview" sandbox="" style="width:${fw}px;height:${fh}px"></iframe></div></div>
     </div>`;
   },
@@ -628,6 +682,9 @@ const Preview = {
     if (view === 'before' && entry.beforeImg) {
       phone.innerHTML = `<img class="before" alt="Your uploaded screen" style="width:${fw}px;height:${fh}px">`;
       phone.querySelector('img').src = entry.beforeImg;
+    } else if (view === 'before' && entry.beforeDoc) {
+      phone.innerHTML = `<iframe title="Original preview" sandbox="" style="width:${fw}px;height:${fh}px"></iframe>`;
+      phone.querySelector('iframe').srcdoc = entry.beforeDoc;
     } else {
       phone.innerHTML = `<iframe title="Fix preview" sandbox="" style="width:${fw}px;height:${fh}px"></iframe>`;
       phone.querySelector('iframe').srcdoc = entry.doc;
@@ -681,8 +738,13 @@ const Render = {
     const imgs = atts.filter(a => a.kind === 'image').map(a =>
       `<img src="${a.dataUrl}" width="${a.width || 240}" height="${a.height || 160}" alt="Uploaded UI">`).join('');
     const files = atts.filter(a => a.kind === 'code').map(a => `<div>⌘ ${esc(a.name)}</div>`).join('');
-    d.innerHTML = `<div class="bubble">${imgs}<div class="bubbletext">${files}${esc(text)}</div></div>`;
-    this.messages.appendChild(d); this.scroll(true);
+    const originals = atts.filter(a => a.kind === 'code' && a.text && /<\/?[a-z][^>]*>/i.test(a.text))
+      .map(a => Preview.card(Preview.register(a.text, null,
+        /max-width\s*:\s*(?:[0-4]\d\d)px/i.test(a.text) ? 'Mobile' : 'Desktop',
+        /max-width\s*:\s*(?:[0-4]\d\d)px/i.test(a.text) ? { width: 390, height: 700 } : { width: 1440, height: 700 },
+        { label: 'Your HTML, rendered safely. Scripts do not run.' }))).join('');
+    d.innerHTML = `<div class="bubble">${imgs}<div class="bubbletext">${files}${esc(text)}</div>${originals}</div>`;
+    this.messages.appendChild(d); Preview.mount(d); this.scroll(true);
     return d;
   },
   queue(item) {
@@ -799,7 +861,7 @@ const Render = {
     if (!t.reduced) await new Promise(r => setTimeout(r, 360));
   },
   fixBlock(v, beforeImg) {
-    const id = Preview.register(v.fix_html, beforeImg, v.scope, v.viewport);
+    const id = Preview.register(v.fix_html, beforeImg, v.scope || this.beforeScope, v.viewport, { beforeHtml: this.beforeHtml || null });
     this.lastFixId = id;
     return `${Preview.card(id)}
       <div class="codewrap" id="code-${id}" hidden><pre>${esc(v.fix_html)}</pre></div>`;
@@ -847,7 +909,7 @@ const Render = {
     <p>Same rubric, same model standard${std.model?` (${esc(std.model)}${std.rescore_model&&std.rescore_model!==std.model?' → '+esc(std.rescore_model):''})`:''}. Pass needs +15 and no critical issue.</p>
     ${(score.breakdown||[]).map(x=>`<div class="scorerow"><span>${esc(x.part)}</span><span>${x.points}/${x.max}</span></div><div class="scorebar"><i style="width:${Math.round(100*x.points/Math.max(1,x.max))}%"></i></div><p>${esc(x.why)}</p>`).join('')}
     ${(d.critical_issues||[]).length?`<p><b>Critical issues:</b> ${esc(d.critical_issues.join('; '))}</p>`:''}</div></details>`;
-    this._dissectionDetails=details; return `<div class="dissect">${keepFix}</div>`;
+    this._dissectionDetails=d.score?details:''; return `<div class="dissect">${keepFix}</div>`;
   },
   interim(it) {
     // Early read under the thinking timeline: muted label, focal
@@ -911,14 +973,20 @@ const Render = {
         `<div class="evrow">${esc(e)}</div>`).join('')}</div>` : ''}
       ${!hasFixList && v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
       ${v.fix_html ? this.fixBlock(v, beforeImg) : ''}
-      <div class="actions">${v.fix_html ? '<button class="primary" data-action="approve-live">Approve repair</button>' : ''}
+      <div class="actions">${v.fix_html ? (v.action_state === 'repair-approved'
+        ? '<button class="primary" disabled>Repair approved</button>'
+        : '<button class="primary" data-action="approve-live">Approve repair</button>') : ''}
       ${v.fix_html ? '<button class="ghost" data-action="view-code">View code</button>' : ''}
-      <button class="ghost" data-action="reject">Reject</button></div>`;
+      ${v.action_state === 'rejected' ? '<span class="body">Rejected</span>' : '<button class="ghost" data-action="reject">Reject</button>'}</div>`;
     if (v.decision === 'PASS') extra = `
       <p class="body"><b>Signed verdict</b><br>${esc(v.signature)}</p>
       <div class="actions"><button class="primary" data-action="copy-verdict">Copy signed verdict</button>
       <button class="ghost" data-action="new">New check</button></div>`;
-    if (v.decision === 'ESCALATE') extra = `
+    if (v.decision === 'ESCALATE') extra = v.action_state === 'sent-reviewer'
+      ? `<div class="actions"><button class="primary" disabled>Sent to reviewer</button></div>`
+      : v.action_state === 'rejected'
+      ? `<p class="body">Verdict rejected. Lesson noted.</p>`
+      : `
       <div class="actions"><button class="primary" data-action="send-reviewer">Send to a human reviewer</button>
       <button class="ghost" data-action="reject">Reject verdict</button></div>`;
     const dissect=this.dissection(v); const details=this._dissectionDetails||''; this._dissectionDetails='';
@@ -936,7 +1004,13 @@ const Render = {
 
 const slimVerdict = v => ({ decision: v.decision, focal: v.focal, reasoning: v.reasoning,
   proof: v.proof || [], scope_note: v.scope_note || '',
-  dissection: v.dissection ? { keep: v.dissection.keep || [], fix: v.dissection.fix || [] } : null });
+  evidence: v.evidence || [], fix_text: v.fix_text || '',
+  fix_html: (v.fix_html || '').slice(0, 60000),
+  repair_status: v.repair_status || null, repair_failures: v.repair_failures || [],
+  signature: v.signature || '', scope: v.scope || null, viewport: v.viewport || null,
+  action_state: v.action_state || null,
+  dissection: v.dissection ? { keep: v.dissection.keep || [], fix: v.dissection.fix || [],
+    human_input: v.dissection.human_input || '' } : null });
 
 /* Original user message, saved with history and the background job
    so restore shows the exact bubble the user sent, never a generic
@@ -961,7 +1035,8 @@ async function buildUserMeta(text, usable = []) {
   for (const a of usable) {
     if (a.kind === 'image') attachments.push({ kind: 'image', name: a.name, mime: a.mime,
       width: a.width || 0, height: a.height || 0, thumb: await thumbnail(a.dataUrl) });
-    else if (a.kind === 'code') attachments.push({ kind: 'code', name: a.name, size: a.size || 0 });
+    else if (a.kind === 'code') attachments.push({ kind: 'code', name: a.name, size: a.size || 0,
+      text: (a.text || '').length <= 40000 ? a.text : '' });
   }
   return { text, attachments };
 }
@@ -976,7 +1051,7 @@ const userDisplayName = (user, fallback) => {
 const restoreAttachments = user => (user?.attachments || []).map(a =>
   a.kind === 'image'
     ? { kind: 'image', name: a.name, mime: a.mime, width: a.width, height: a.height, dataUrl: a.thumb }
-    : { kind: 'code', name: a.name }).filter(a => a.kind !== 'image' || a.dataUrl);
+    : { kind: 'code', name: a.name, text: a.text || '' }).filter(a => a.kind !== 'image' || a.dataUrl);
 
 /* ---------- 8. Controller layer ---------- */
 const Controller = {
@@ -992,9 +1067,21 @@ const Controller = {
     // Verdict-only saving lost direct, failed and left-early checks.
     const id = run?.historyId || run?.jobId || null;
     const base = { id, name: userDisplayName(run?.user), decision: 'RUNNING', at: Date.now(), jobId: run?.jobId || null, user: run?.user || null };
+    const prev = Store.state.history.find(h => (id && (h.id === id || h.jobId === id)) || (run?.jobId && h.jobId === run.jobId));
+    if (patch.verdict && prev?.verdict?.action_state && !patch.verdict.action_state)
+      patch = { ...patch, verdict: { ...patch.verdict, action_state: prev.verdict.action_state } };
     const rest = Store.state.history.filter(h => !(id && (h.id === id || h.jobId === id)) && !(run?.jobId && h.jobId === run.jobId));
     const history = [{ ...base, ...patch }, ...rest].slice(0, 20);
+    if (id) Render.currentHistoryId = id;
     Store.set({ history }); Persistence.save(history); Render.history(history);
+  },
+  setActionState(state) {
+    const id = Render.currentHistoryId || Store.state.current?.historyId;
+    if (!id) return;
+    const history = Store.state.history.map(h => (h.id === id || h.jobId === id)
+      ? { ...h, verdict: h.verdict ? { ...h.verdict, action_state: state } : h.verdict } : h);
+    Store.set({ history }); Persistence.save(history); Render.history(history);
+    if (Render.lastVerdict) Render.lastVerdict.action_state = state;
   },
   async runStream(stream, beforeImg, run, opts = {}) {
     this.setBusy(true);
@@ -1043,6 +1130,7 @@ const Controller = {
         }
         if (ev.type === 'repair') {
           Render.verdict(ev.verdict, beforeImg, Render.lastVerdictEl);
+          if (run) this.recordHistory(run, { name: userDisplayName(run.user, ev.historyName), decision: ev.verdict.decision, verdict: slimVerdict(ev.verdict) });
           await Render.thinkingDone(t);
         }
         if (ev.type === 'verdict') {
@@ -1124,6 +1212,9 @@ const Controller = {
         : { kind: 'code', name: a.name, text: a.text })
     };
     const beforeImg = (item.usable.find(a => a.kind === 'image') || {}).dataUrl || null;
+    const codeAtt = item.usable.find(a => a.kind === 'code' && a.text);
+    Render.beforeHtml = codeAtt ? codeAtt.text : null;
+    Render.beforeScope = codeAtt && /max-width\s*:\s*(?:[0-4]\d\d)px/i.test(codeAtt.text) ? 'Mobile' : 'Desktop';
     try {
       await this.runStream(Transport.checkLive(payload, run.controller.signal, item.user), beforeImg, run);
     } finally {
@@ -1262,6 +1353,10 @@ const Controller = {
     }
     const atts = Store.state.attachments;
     if (!text && !atts.length) return;
+    // HTML buried in chat text becomes a code attachment; the
+    // remaining prose is the instruction. Attachment route then
+    // emits Early read, measured evidence and repair preview.
+    const pasted = text ? extractPastedHtml(text) : null;
     const errors = atts.filter(a => a.kind === 'error');
     const usable = atts.filter(a => a.kind !== 'error');
     Store.set({ attachments: [] }); Render.attachments([]); input.value = '';
@@ -1270,7 +1365,10 @@ const Controller = {
       Render.agent(`<div class="focal">That file cannot be checked.</div><p class="body">${esc(errors[0].message)}</p>`);
       return;
     }
-    const item = { id: 'q' + (++this.seq), text: text || 'Check this UI', usable, rendered: false };
+    if (pasted) usable.push({ kind: 'code', name: 'pasted.html',
+      size: pasted.html.length, text: pasted.html, preview: pasted.html.slice(0, 600), pasted: true });
+    const item = { id: 'q' + (++this.seq),
+      text: (pasted ? pasted.prose : text) || 'Check this UI', usable, rendered: false };
     if (Store.state.busy) {
       Render.queue(item);
       Store.state.queue.push(item);
@@ -1319,15 +1417,11 @@ Bus.on('open-history-item', a => {
   if (h.user) Render.user(h.user.text, restoreAttachments(h.user));
   if (!h.verdict) { Render.agent(`<div class="focal">Check did not finish.</div><p class="body">Your message is saved here. Send it again to run the check.</p><div class="actions"><button class="primary" data-action="new">New check</button></div>`); return; }
   const v = h.verdict || {};
-  const cls = h.decision === 'FAIL' ? 'fail' : h.decision === 'PASS' ? 'pass' : 'esc';
-  const d = v.dissection || {};
-  Render.agent(`<div class="focal"><span class="verdictword ${cls}">${esc(h.decision)}.</span> ${esc(v.focal || h.name)}</div>
-    ${(v.proof && v.proof.length) ? Render.proof(v.proof) : ''}
-    ${v.reasoning ? `<p class="body why">${esc(v.reasoning)}</p>` : ''}
-    ${(d.fix || []).length && h.decision !== 'PASS' ? `<div class="dissect"><div class="keepfix"><div class="dsec fix"><h3>Fix</h3><ul>${d.fix.map(f => `<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul></div></div></div>` : ''}
-    ${(d.keep || []).length ? `<div class="dissect"><div class="keepfix"><div class="dsec keep"><h3>Keep</h3><ul>${d.keep.map(k => `<li>${esc(k)}</li>`).join('')}</ul></div></div></div>` : ''}
-    ${v.scope_note ? `<p class="scopenote">${esc(v.scope_note)}</p>` : ''}
-    <div class="actions"><button class="primary" data-action="new">New check</button></div>`);
+  Render.currentHistoryId = h.id || h.jobId || null;
+  const codeAtt = (h.user?.attachments || []).find(a => a.kind === 'code' && a.text);
+  Render.beforeHtml = codeAtt ? codeAtt.text : null;
+  Render.beforeScope = 'Desktop';
+  Render.verdict({ ...v, decision: h.decision }, null);
 });
 const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function closeAnimated(el, ms = 220) {
@@ -1338,7 +1432,7 @@ function closeAnimated(el, ms = 220) {
 }
 function openAnimated(el) { el.classList.remove('closing'); el.hidden = false; }
 Bus.on('approve', () => Controller.approve());
-Bus.on('approve-live', a => { a.el.textContent = 'Repair approved'; a.el.disabled = true;
+Bus.on('approve-live', a => { Controller.setActionState('repair-approved'); a.el.textContent = 'Repair approved'; a.el.disabled = true;
   const id = Render.lastFixId;
   Render.agent(`<div class="focal">Approved. Here is the fix.</div>
     ${id ? Preview.card(id) : ''}
@@ -1372,9 +1466,9 @@ Bus.on('wireframe', () => {
       `<div class="evrow">${esc(e)}</div>`).join('')}</div>` : ''}
     <div class="actions"><button class="primary" data-action="retry-repair">Try repair again</button></div>`);
 });
-Bus.on('reject', () => Controller.reject());
+Bus.on('reject', () => { Controller.setActionState('rejected'); Controller.reject(); });
 Bus.on('escalate', () => { Render.user('Escalate'); Render.verdict(Domain.samples.loud.verdict); });
-Bus.on('send-reviewer', a => { a.el.textContent = 'Sent to reviewer'; a.el.disabled = true; });
+Bus.on('send-reviewer', a => { Controller.setActionState('sent-reviewer'); a.el.textContent = 'Sent to reviewer'; a.el.disabled = true; });
 Bus.on('copy-verdict', a => { navigator.clipboard && navigator.clipboard.writeText('PASS checkout-v2 Standard Joe Tao v1 hash 9f31c2'); a.el.textContent = 'Copied'; });
 function lessonCard(el) { return el.closest('.card'); }
 function refreshLesson(card) {
@@ -1840,7 +1934,23 @@ dropzone.addEventListener('keydown', e => {
 });
 document.addEventListener('paste', e => {
   const files = [...(e.clipboardData ? e.clipboardData.files : [])];
-  if (!files.length) return;
+  if (!files.length) {
+    // Pasted HTML in the composer becomes an attachment chip at
+    // once; only the surrounding prose stays in the input.
+    const pastedText = e.clipboardData ? e.clipboardData.getData('text') : '';
+    const found = pastedText ? extractPastedHtml(pastedText) : null;
+    if (found && e.target === $('#input')) {
+      e.preventDefault();
+      Store.set({ attachments: [...Store.state.attachments,
+        { kind: 'code', name: 'pasted.html', size: found.html.length,
+          text: found.html, preview: found.html.slice(0, 600), pasted: true }] });
+      Render.attachments(Store.state.attachments);
+      const input = $('#input');
+      input.value = [input.value.trim(), found.prose].filter(Boolean).join('\n');
+      syncSendBtn(); input.focus();
+    }
+    return;
+  }
   e.preventDefault();
   const images = files.filter(f => f.type.startsWith('image/') || /\.(heic|heif)$/i.test(f.name));
   addFiles(images, files.filter(f => !images.includes(f)));

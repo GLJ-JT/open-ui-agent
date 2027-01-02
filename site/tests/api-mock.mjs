@@ -268,7 +268,7 @@ const indexHtml = (readFileSync(new URL('../public/index.html', import.meta.url)
 assert.ok(!indexHtml.includes('960, 600') && !indexHtml.includes('[390, 640]'));
 assert.ok(indexHtml.includes('frameSize(scope, viewport)') && indexHtml.includes('[1440, 900]'));
 assert.ok(indexHtml.includes('controls show states, not live'));
-assert.ok(indexHtml.includes('Preview.register(v.fix_html, beforeImg, v.scope, v.viewport)'));
+assert.ok(indexHtml.includes('Preview.register(v.fix_html, beforeImg, v.scope || this.beforeScope, v.viewport'));
 console.log('viewport/workbench/completeness gate tests passed');
 // Epoch v3 craft + honesty synthesis (own words; unslop CC BY 4.0,
 // anti-slop MIT credited in origin rules): workbench weights,
