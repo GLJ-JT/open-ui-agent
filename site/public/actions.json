@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "actions": [
+    {
+      "name": "submit_for_review",
+      "description": "Submit a UI screenshot or HTML for a verdict.",
+      "effect": "read",
+      "endpoint": "/api/actions/submit_for_review",
+      "method": "POST",
+      "cors": "*",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "image_data_url": {
+            "type": "string"
+          },
+          "html": {
+            "type": "string"
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "desktop",
+              "mobile",
+              "tablet"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_schema": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "verdict": {
+            "type": "object"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_standard",
+      "description": "Get the published UI standard summary.",
+      "effect": "read",
+      "endpoint": "/api/actions/get_standard",
+      "method": "GET",
+      "cors": "*",
+      "input_schema": {
+        "type": "object",
+        "properties": {}
+      },
+      "output_schema": {
+        "type": "object"
+      }
+    }
+  ]
+}

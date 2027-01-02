@@ -5,3 +5,20 @@
 /admin/*
   X-Robots-Tag: noindex, nofollow
   Cache-Control: no-store
+
+/agent-manifest.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=300
+/open_ui_agent.network.json
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=300
+/actions.json
+  Access-Control-Allow-Origin: *
+/links.json
+  Access-Control-Allow-Origin: *
+/runtime.js
+  Access-Control-Allow-Origin: *
+/site-actions.js
+  Access-Control-Allow-Origin: *
+/.well-known/*
+  Access-Control-Allow-Origin: *

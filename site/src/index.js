@@ -27,6 +27,40 @@ import {
 import { runLearning } from './learning.js';
 import { createJob, getJob, deleteJob } from './jobs.js';
 
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
+function corsJson(status, payload) {
+  return new Response(JSON.stringify(payload), {
+    status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...CORS },
+  });
+}
+// Peer-agent action: submit_for_review. Wraps the chat pipeline and
+// returns the final verdict as plain JSON, callable cross-origin.
+// Read-only: repair still needs human approval in the chat UI.
+async function submitForReview(request, env) {
+  let body = {};
+  try { body = await request.json(); } catch { return corsJson(400, { error: 'JSON body required.' }); }
+  const attachments = [];
+  if (body.image_data_url) attachments.push({ kind: 'image', mime: String(body.image_data_url).match(/^data:([^;]+)/)?.[1] || 'image/png', data_url: body.image_data_url, name: 'peer-image' });
+  if (body.html) attachments.push({ kind: 'code', name: 'peer.html', text: String(body.html).slice(0, 200000) });
+  const inner = new Request(new URL('/api/chat', request.url), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ message: String(body.message || 'Check this UI').slice(0, 2000), attachments }),
+  });
+  const stream = await chatPost({ request: inner, env });
+  const text = await stream.text();
+  let verdict = null, error = null;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    try { const ev = JSON.parse(line); if (ev.verdict) verdict = ev.verdict; if (ev.type === 'error') error = ev.message; } catch {}
+  }
+  if (!verdict) return corsJson(503, { error: error || 'No verdict produced. Providers may be busy; retry.' });
+  return corsJson(200, { decision: verdict.decision || null, verdict });
+}
+
 function json(status, payload) {
   return new Response(JSON.stringify(payload), {
     status,
@@ -35,6 +69,18 @@ function json(status, payload) {
 }
 
 async function handleApi(request, env, url, ctx) {
+  if (url.pathname.startsWith('/api/actions/')) {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    if (url.pathname === '/api/actions/submit_for_review') {
+      if (request.method !== 'POST') return corsJson(405, { error: 'POST only.' });
+      return submitForReview(request, env);
+    }
+    if (url.pathname === '/api/actions/get_standard') {
+      return corsJson(200, { standard: 'Joe Tao UI standard', version: '1.9.0',
+        summary: 'One focal point, one primary action, flat surfaces, honest data, mobile type floor, grid and gap discipline.' });
+    }
+    return corsJson(404, { error: 'Unknown action.' });
+  }
   if (url.pathname === '/api/chat') {
     if (request.method !== 'POST') return json(405, { error: 'POST only.' });
     return chatPost({ request, env });

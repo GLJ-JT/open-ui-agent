@@ -1,0 +1,75 @@
+{
+  "brand": "Open UI Agent",
+  "networks": [
+    {
+      "name": "open_ui_agent",
+      "front_man": "ui_referee",
+      "hocon": "./open_ui_agent.network.json",
+      "description": "Independent UI referee. Drop a screen or HTML, get a PASS, FAIL or ESCALATE verdict with evidence, then approve a repair before anything changes.",
+      "tags": [
+        "agentified-website",
+        "ui-review",
+        "trust"
+      ],
+      "sample_queries": [
+        "Check this dashboard screenshot",
+        "Is this mobile checkout clear?",
+        "Review this HTML and tell me the main problem"
+      ]
+    }
+  ],
+  "llm_router": {
+    "base_url": "https://open-ui-agent.joe-tianchen-tao.workers.dev/api",
+    "mock": false,
+    "note": "Publisher-funded default inference on the Worker. Free models only. No visitor key required; no key is sent to peer sites."
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "open",
+    "deny_origins": [],
+    "note": "Any origin may fetch the public manifest and network and call submit_for_review. Private context is deny-by-default; no sly_data is accepted or returned."
+  },
+  "theme": {
+    "primary": "#111113"
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      {
+        "network": "open_ui_agent",
+        "front_man": "ui_referee",
+        "aliases": [
+          "open_ui_agent",
+          "ui_referee"
+        ],
+        "url": "open_ui_agent"
+      }
+    ],
+    "imports": [],
+    "link_updates": {
+      "mode": "browser-local"
+    }
+  },
+  "deployment": {
+    "mode": "hosted",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": false,
+    "public_mcp_facade": false
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "bridge": "./bridge/action-bridge.html",
+    "agentTools": [
+      "submit_for_review",
+      "get_standard"
+    ]
+  },
+  "runtime": "./runtime.js",
+  "standard": {
+    "name": "Joe Tao UI standard",
+    "version": "1.9.0",
+    "rules": "./agent-manifest.json"
+  }
+}

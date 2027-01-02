@@ -1,0 +1,15 @@
+{
+  "protocol": "nsdeploy-link/v1",
+  "exports": [
+    {
+      "network": "open_ui_agent",
+      "front_man": "ui_referee",
+      "aliases": [
+        "open_ui_agent",
+        "ui_referee"
+      ],
+      "url": "open_ui_agent"
+    }
+  ],
+  "manifest": "/agent-manifest.json"
+}

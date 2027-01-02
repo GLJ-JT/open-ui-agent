@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>Open UI Agent action bridge</title>
+<script type="module">
+import { submit_for_review, get_standard } from '../runtime.js';
+// Peer sites call these read actions cross-origin after user consent
+// on their side. No private context is accepted or returned.
+window.addEventListener('message', async (e) => {
+  const { id, action, input } = e.data || {};
+  if (!id || !action) return;
+  try {
+    const result = action === 'submit_for_review' ? await submit_for_review(input || {})
+      : action === 'get_standard' ? await get_standard() : (() => { throw new Error('unknown action'); })();
+    e.source.postMessage({ id, ok: true, result }, e.origin);
+  } catch (err) { e.source.postMessage({ id, ok: false, error: String(err.message || err) }, e.origin); }
+});
+</script>

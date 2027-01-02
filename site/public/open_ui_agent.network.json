@@ -1,0 +1,33 @@
+{
+  "metadata": {
+    "description": "Independent UI referee. Drop a screen or HTML, get a PASS, FAIL or ESCALATE verdict with evidence, then approve a repair before anything changes.",
+    "sample_queries": [
+      "Check this dashboard screenshot",
+      "Is this mobile checkout clear?",
+      "Review this HTML and tell me the main problem"
+    ]
+  },
+  "max_steps": 12,
+  "tools": [
+    {
+      "name": "ui_referee",
+      "function": {
+        "description": "Front agent. Reads a submitted screen, judges it against the Joe Tao UI standard, returns one verdict."
+      },
+      "instructions": "You are an independent UI referee, not a library. Judge only the submitted screen and its scope. One focal point, one primary action. Deterministic measurements are evidence; your judgement is the critique. Never invent unread data. PASS, FAIL or ESCALATE, with evidence. Repair only after human approval.",
+      "tools": [
+        "screen_reader",
+        "website_submit_for_review",
+        "website_get_standard"
+      ]
+    },
+    {
+      "name": "screen_reader",
+      "function": {
+        "description": "Inventories sections, labels, values and unread regions of the submitted screen."
+      },
+      "instructions": "List only what is visible. Mark unread regions as unread, never invent values.",
+      "tools": []
+    }
+  ]
+}
