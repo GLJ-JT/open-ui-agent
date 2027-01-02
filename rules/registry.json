@@ -1,0 +1,1176 @@
+{
+  "schema": "joe-ui.registry.v1",
+  "version": "1.9.0",
+  "origin": {
+    "intention": "rules/joe-ui-standard.md",
+    "tokens": "rules/tokens.json",
+    "registry": "rules/registry.json"
+  },
+  "promptBlocks": {
+    "core": {
+      "when": "always",
+      "description": "Every screen and question"
+    },
+    "workbench": {
+      "when": "ctx.isDashboard",
+      "description": "Dashboard/workbench only, classified after inventory"
+    },
+    "mobile": {
+      "when": "ctx.scope is Mobile or Tablet",
+      "description": "Mobile/tablet type, tap and layout-shift rules"
+    },
+    "form": {
+      "when": "ctx.hasForm",
+      "description": "Form/checkout/input semantics"
+    },
+    "motion": {
+      "when": "ctx.hasMotion",
+      "description": "Motion asked about or present in code"
+    }
+  },
+  "gates": {
+    "frame": {
+      "appliesWhen": "always",
+      "rules": [
+        2,
+        15
+      ]
+    },
+    "contrast": {
+      "appliesWhen": "always",
+      "rules": [
+        8
+      ]
+    },
+    "dirty-shadow": {
+      "appliesWhen": "always",
+      "rules": [
+        11
+      ]
+    },
+    "dead-primary": {
+      "appliesWhen": "always",
+      "rules": [
+        1,
+        18
+      ]
+    },
+    "interaction": {
+      "appliesWhen": "always",
+      "rules": [
+        18
+      ]
+    },
+    "grid": {
+      "appliesWhen": "ctx.scope != Unknown",
+      "rules": [
+        7,
+        21,
+        25
+      ]
+    },
+    "completeness": {
+      "appliesWhen": "ctx.hasInventory",
+      "rules": [
+        17
+      ]
+    },
+    "chart-table": {
+      "appliesWhen": "ctx.hasInventory",
+      "rules": [
+        17
+      ]
+    },
+    "report-copy": {
+      "appliesWhen": "ctx.isDashboard",
+      "rules": [
+        10,
+        16
+      ]
+    },
+    "invented-status": {
+      "appliesWhen": "ctx.isDashboard",
+      "rules": [
+        23
+      ]
+    },
+    "workbench-weights": {
+      "appliesWhen": "ctx.isDashboard",
+      "rules": [
+        19
+      ]
+    },
+    "dvh": {
+      "appliesWhen": "ctx.scope is Mobile or Tablet",
+      "rules": [
+        9
+      ]
+    }
+  },
+  "rules": [
+    {
+      "id": "joe-01",
+      "number": 1,
+      "title": "One primary action",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 1
+      },
+      "tokens": [
+        "rules.onePrimary",
+        "button"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": {
+        "id": "dead-primary",
+        "appliesWhen": "dead-primary"
+      },
+      "tests": [
+        "trigger-matrix",
+        "gate-dead-primary"
+      ]
+    },
+    {
+      "id": "joe-02",
+      "number": 2,
+      "title": "Submitted scope only",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 2
+      },
+      "tokens": [
+        "rules.scope"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": {
+        "id": "frame",
+        "appliesWhen": "frame"
+      },
+      "tests": [
+        "trigger-matrix",
+        "eval-ambiguous-scope"
+      ]
+    },
+    {
+      "id": "joe-03",
+      "number": 3,
+      "title": "Grouping and flat layout",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 3
+      },
+      "tokens": [
+        "rules.grouping"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-matrix"
+      ]
+    },
+    {
+      "id": "joe-04",
+      "number": 4,
+      "title": "Normal app scale",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 4
+      },
+      "tokens": [
+        "rules.scale",
+        "type.desktop"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-matrix"
+      ]
+    },
+    {
+      "id": "joe-05",
+      "number": 5,
+      "title": "Jakarta type and weights",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 5
+      },
+      "tokens": [
+        "type.font",
+        "type.weights",
+        "type.mobile"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "mobile"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-mobile",
+        "trigger-workbench"
+      ]
+    },
+    {
+      "id": "joe-06",
+      "number": 6,
+      "title": "Concentric radius and tap targets",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 6
+      },
+      "tokens": [
+        "radius.concentricRule",
+        "rules.radius",
+        "rules.tap"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "mobile"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-mobile"
+      ]
+    },
+    {
+      "id": "joe-07",
+      "number": 7,
+      "title": "Optical gap",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 7
+      },
+      "tokens": [
+        "gap.optical",
+        "grid.opticalPaddingWhitelist"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": {
+        "id": "grid",
+        "appliesWhen": "grid"
+      },
+      "tests": [
+        "gate-grid"
+      ]
+    },
+    {
+      "id": "joe-08",
+      "number": 8,
+      "title": "Contrast",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 8
+      },
+      "tokens": [
+        "rules.contrast",
+        "color.ink",
+        "color.muted"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": {
+        "id": "contrast",
+        "appliesWhen": "contrast"
+      },
+      "tests": [
+        "gate-contrast"
+      ]
+    },
+    {
+      "id": "joe-09",
+      "number": 9,
+      "title": "No layout shift or dvh",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 9
+      },
+      "tokens": [
+        "rules.layoutShift"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app"
+        ],
+        "scopes": [
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "mobile"
+      ],
+      "gate": {
+        "id": "dvh",
+        "appliesWhen": "dvh"
+      },
+      "tests": [
+        "gate-dvh-mobile"
+      ]
+    },
+    {
+      "id": "joe-10",
+      "number": 10,
+      "title": "Plain copy",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 10
+      },
+      "tokens": [
+        "rules.copy"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "form"
+      ],
+      "gate": {
+        "id": "report-copy",
+        "appliesWhen": "report-copy"
+      },
+      "tests": [
+        "gate-report-copy"
+      ]
+    },
+    {
+      "id": "joe-11",
+      "number": 11,
+      "title": "Layered shadow or none",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 11
+      },
+      "tokens": [
+        "shadow.rule",
+        "shadow.chip",
+        "shadow.composer",
+        "shadow.menu",
+        "shadow.modal",
+        "shadow.flat"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": {
+        "id": "dirty-shadow",
+        "appliesWhen": "dirty-shadow"
+      },
+      "tests": [
+        "gate-dirty-shadow",
+        "eval-shadow"
+      ]
+    },
+    {
+      "id": "joe-12",
+      "number": 12,
+      "title": "Motion",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 12
+      },
+      "tokens": [
+        "motion.tokens",
+        "motion.easeExpo",
+        "motion.reducedMotion"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair"
+        ],
+        "requires": "hasMotion"
+      },
+      "promptBlocks": [
+        "motion"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-motion"
+      ]
+    },
+    {
+      "id": "joe-13",
+      "number": 13,
+      "title": "Approval, predicted gaze, score",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 13
+      },
+      "tokens": [
+        "rules.approval",
+        "rules.critique"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": null,
+      "tests": [
+        "eval-frozen",
+        "trigger-matrix"
+      ]
+    },
+    {
+      "id": "joe-14",
+      "number": 14,
+      "title": "Purple sparingly",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 14
+      },
+      "tokens": [
+        "rules.purple"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-matrix"
+      ]
+    },
+    {
+      "id": "joe-15",
+      "number": 15,
+      "title": "Viewport fidelity",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 15
+      },
+      "tokens": [
+        "grid.container"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": {
+        "id": "frame",
+        "appliesWhen": "frame"
+      },
+      "tests": [
+        "gate-frame"
+      ]
+    },
+    {
+      "id": "joe-16",
+      "number": 16,
+      "title": "Workbench not report",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 16
+      },
+      "tokens": [
+        "workbench.mainChart"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "workbench"
+      ],
+      "gate": {
+        "id": "report-copy",
+        "appliesWhen": "report-copy"
+      },
+      "tests": [
+        "gate-report-copy",
+        "trigger-dashboard"
+      ]
+    },
+    {
+      "id": "joe-17",
+      "number": 17,
+      "title": "Preserve data, chart-first",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 17
+      },
+      "tokens": [
+        "workbench.mainChart"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "workbench"
+      ],
+      "gate": {
+        "id": "completeness",
+        "appliesWhen": "completeness"
+      },
+      "tests": [
+        "gate-completeness",
+        "gate-chart-table"
+      ]
+    },
+    {
+      "id": "joe-18",
+      "number": 18,
+      "title": "Honest interaction affordance",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 18
+      },
+      "tokens": [
+        "button.state",
+        "input.state"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "form"
+      ],
+      "gate": {
+        "id": "interaction",
+        "appliesWhen": "interaction"
+      },
+      "tests": [
+        "gate-interaction"
+      ]
+    },
+    {
+      "id": "joe-19",
+      "number": 19,
+      "title": "Workbench weight discipline",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 19
+      },
+      "tokens": [
+        "type.workbench",
+        "rules.workbenchWeight"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "workbench"
+      ],
+      "gate": {
+        "id": "workbench-weights",
+        "appliesWhen": "workbench-weights"
+      },
+      "tests": [
+        "gate-weights"
+      ]
+    },
+    {
+      "id": "joe-20",
+      "number": 20,
+      "title": "Main chart dominance",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 20
+      },
+      "tokens": [
+        "workbench.mainChart",
+        "workbench.statCards"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "workbench"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-dashboard"
+      ]
+    },
+    {
+      "id": "joe-21",
+      "number": 21,
+      "title": "Density tokens",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 21
+      },
+      "tokens": [
+        "workbench.density",
+        "workbench.radiusBySize",
+        "workbench.icon"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "workbench"
+      ],
+      "gate": {
+        "id": "grid",
+        "appliesWhen": "grid"
+      },
+      "tests": [
+        "gate-grid"
+      ]
+    },
+    {
+      "id": "joe-22",
+      "number": 22,
+      "title": "Three text roles, tabular figures",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 22
+      },
+      "tokens": [
+        "type.workbench"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "workbench"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-dashboard"
+      ]
+    },
+    {
+      "id": "joe-23",
+      "number": 23,
+      "title": "Honesty gate",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 23
+      },
+      "tokens": [
+        "workbench.honesty",
+        "rules.honesty"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "workbench"
+      ],
+      "gate": {
+        "id": "invented-status",
+        "appliesWhen": "invented-status"
+      },
+      "tests": [
+        "gate-invented-status"
+      ]
+    },
+    {
+      "id": "joe-24",
+      "number": 24,
+      "title": "Joe conflicts win",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 24
+      },
+      "tokens": [
+        "workbench.joeWins",
+        "type.font"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core"
+      ],
+      "gate": null,
+      "tests": [
+        "trigger-matrix"
+      ]
+    },
+    {
+      "id": "joe-25",
+      "number": 25,
+      "title": "Grid and alignment",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 25
+      },
+      "tokens": [
+        "grid.columns",
+        "grid.margins",
+        "grid.gutters",
+        "grid.spacingBands",
+        "grid.paddingDensity",
+        "grid.alignmentColumns"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "dashboard",
+          "form",
+          "checkout",
+          "landing",
+          "app",
+          "question"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "core",
+        "workbench"
+      ],
+      "gate": {
+        "id": "grid",
+        "appliesWhen": "grid"
+      },
+      "tests": [
+        "gate-grid"
+      ]
+    }
+  ]
+}

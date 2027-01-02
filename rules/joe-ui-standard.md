@@ -1,8 +1,8 @@
 # Joe UI standard
 
-Origin. This file and `rules/tokens.json` in `GLJ-JT/open-ui-agent` are the single source of truth for Joe Tao UI rules. Origin wins every conflict. Portfolio copies, design-system copies, site CSS and repair prompt lines are generated from here by `site/scripts/sync-joe-ui.mjs`. Never edit a copy.
+Origin. This file (intention), `rules/tokens.json` (numbers) and `rules/registry.json` (routing) in `GLJ-JT/open-ui-agent` are the single source of truth for Joe Tao UI rules. Origin wins every conflict. Portfolio copies, design-system copies, site CSS and repair prompt lines are generated from here by `site/scripts/sync-joe-ui.mjs`. Never edit a copy.
 
-Version 1.8.1. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
+Version 1.9.0. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
 
 ## Must rules
 
@@ -40,7 +40,7 @@ Rules 19-23 and the 4px spacing/alignment discipline in rule 25 synthesise, in o
 
 ## Sync
 
-Edit only `rules/joe-ui-standard.md` and `rules/tokens.json`, then run `node site/scripts/sync-joe-ui.mjs`. It regenerates the site shadow tokens, the repair prompt shadow lines, `rules/generated/shadow.css`, and, when `JOE_DESIGN_SYSTEM` points at a design-system folder, its tokens shadow object and components.css shadow vars. Portfolio `docs/joe-ui-standard.md` is a generated copy with a source note.
+Edit only `rules/joe-ui-standard.md` (intention), `rules/tokens.json` (numbers) and `rules/registry.json` (routing: each rule mapped to its MD section, token paths, trigger context, prompt block, gate and tests), then run `node site/scripts/sync-joe-ui.mjs`. Sync validates all three agree (every rule 1-25 present, token paths exist, blocks and gates known, tests named), then regenerates the conditional prompt blocks in `site/functions/_lib/generated-prompt-blocks.mjs` (core always; workbench only dashboard; mobile only Mobile/Tablet; form only hasForm; motion only hasMotion), the site shadow tokens, the repair prompt shadow lines, `rules/generated/shadow.css` and `rules/generated/prompt-blocks.json`, and, when `JOE_DESIGN_SYSTEM` points at a design-system folder, its tokens shadow object and components.css shadow vars. Runtime classifies the screen once after inventory and assembles only applicable blocks for critique, repair and rescore; deterministic gates fire by registry `appliesWhen` over the same context. Portfolio `docs/joe-ui-standard.md` is a generated copy with a source note.
 
 
 ## Dashboard dissection workflow

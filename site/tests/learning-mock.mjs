@@ -7,7 +7,7 @@ import { shouldReflect } from '../functions/_lib/reflection.mjs';
 
 // Selective packs: mobile gets Apple, desktop dashboard gets Taste, max 3.
 assert.deepEqual(selectRulePacks({ scope: 'Mobile', message: 'checkout form' }).map(p => p.id),
-  ['impeccable', 'apple', 'vercel']);
+  ['impeccable', 'vercel', 'apple']);
 assert.ok(selectRulePacks({ scope: 'Desktop', message: 'dashboard sidebar' })
   .map(p => p.id).includes('taste'));
 assert.ok(selectRulePacks({ scope: 'Mobile', message: 'animation modal form dashboard' }).length <= 3);

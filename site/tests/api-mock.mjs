@@ -535,3 +535,89 @@ console.log('model response routing/backoff/cache tests passed');
   } finally { globalThis.fetch = rf; }
 }
 console.log('server job tests passed');
+
+// Rule registry routing: MD intention + tokens + registry trigger.
+// Right rule, right screen, right stage, gate and test.
+{
+  const { classifyScreenContext, promptBlocksForContext, gatesForContext,
+    gateApplies, RULE_REGISTRY, GATE_REGISTRY_META } =
+    await import('../functions/_lib/rule-registry.mjs');
+  const { assembleCritiquePrompt, assembleRepairPrompt, assembleRescorePrompt,
+    GATE_REGISTRY } = await import('../functions/api/chat.js');
+  const { selectRulePacks, RULE_PACKS } = await import('../functions/_lib/rule-packs.mjs');
+  const { EVAL_CASES } = await import('../functions/_lib/eval-cases.mjs');
+  // Registry covers all 25 rules, each with tokens, blocks, tests.
+  assert.equal(RULE_REGISTRY.length, 25);
+  for (const r of RULE_REGISTRY) {
+    assert.ok(r.tokens.length && r.promptBlocks.length && r.tests.length, r.id);
+    if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate], r.id);
+  }
+  // Gate registry ids match registry.json metadata exactly.
+  assert.deepEqual(GATE_REGISTRY.map(g => g.id).sort(),
+    Object.keys(GATE_REGISTRY_META).sort());
+  // Trigger matrix.
+  const dash = classifyScreenContext({ scope:'Desktop', isDashboard:true,
+    inventory:{regions:[{name:'KPI',items:['72%']}],charts:1,tables:0}, hasImage:true });
+  assert.deepEqual(promptBlocksForContext(dash), ['core','workbench']);
+  assert.ok(gatesForContext(dash).includes('report-copy'));
+  assert.ok(!gatesForContext(dash).includes('dvh'));
+  const mobileForm = classifyScreenContext({ scope:'Mobile', isDashboard:false,
+    message:'checkout form pay', hasImage:true,
+    inventory:{regions:[{name:'Form',items:['Pay']}],charts:0,tables:0} });
+  assert.deepEqual(promptBlocksForContext(mobileForm), ['core','mobile','form']);
+  assert.ok(gatesForContext(mobileForm).includes('dvh'));
+  assert.ok(!gatesForContext(mobileForm).includes('report-copy'));
+  const landing = classifyScreenContext({ scope:'Desktop', isDashboard:false,
+    message:'landing hero pricing', hasImage:true,
+    inventory:{regions:[{name:'Hero',items:['Start']}],charts:0,tables:0} });
+  assert.deepEqual(promptBlocksForContext(landing), ['core']);
+  const question = classifyScreenContext({ scope:'Unknown', message:'why is my UI confusing?' });
+  assert.equal(question.screenType, 'question');
+  assert.deepEqual(promptBlocksForContext(question), ['core']);
+  assert.equal(gateApplies('grid', question), false);
+  const motion = classifyScreenContext({ scope:'Desktop', isDashboard:false,
+    message:'modal animation', hasImage:true,
+    inventory:{regions:[{name:'Modal',items:['Close']}],charts:0,tables:0} });
+  assert.ok(promptBlocksForContext(motion).includes('motion'));
+  // Desktop alone never means dashboard, taste never fires on landing.
+  assert.ok(!selectRulePacks({ ctx: landing }).map(p => p.id).includes('taste'));
+  assert.ok(selectRulePacks({ ctx: dash }).map(p => p.id).includes('taste'));
+  // Taste contradiction deleted everywhere.
+  assert.ok(!JSON.stringify(RULE_PACKS).includes('first sentence is the decision'));
+  // Conditional assembly: landing critique has no workbench block,
+  // dashboard repair has workbench, promoted lessons reach repair.
+  assert.ok(!assembleCritiquePrompt(landing).includes('[workbench rules]'));
+  assert.ok(assembleCritiquePrompt(dash).includes('[workbench rules]'));
+  const promoted = [{ promoted:true, lesson_text:'Repair text on dark must be near white.' }];
+  assert.ok(assembleRepairPrompt(dash, promoted).includes('near white'));
+  assert.ok(assembleCritiquePrompt(dash, promoted).includes('near white'));
+  assert.ok(!assembleRepairPrompt(landing).includes('[workbench rules]'));
+  assert.ok(assembleRescorePrompt(dash).includes('report copy'));
+  assert.ok(!assembleRescorePrompt(landing).includes('report copy'));
+  // Gate triggers in action: report copy only dashboard, dvh only mobile.
+  const reportHtml = '<main data-viewport="1440x900"><p>This shows that overall performance is clearly declining across every region and needs urgent attention from the whole leadership team today.</p></main>';
+  const landingVerdict = { scope:'Desktop', viewport:{width:1440,height:900},
+    inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0} };
+  assert.ok(!checkRepairDeterministic(reportHtml, landingVerdict, landing)
+    .join('\n').includes('Report copy'));
+  const dvhHtml = '<main data-viewport="390x844"><style>.x{height:100dvh}</style></main>';
+  const mobileVerdict = { scope:'Mobile', viewport:{width:390,height:844},
+    inventory:{regions:[{name:'Form',items:[]}],charts:0,tables:0} };
+  assert.ok(checkRepairDeterministic(dvhHtml, mobileVerdict, mobileForm)
+    .join('\n').includes('dvh'));
+  assert.ok(!checkRepairDeterministic(dvhHtml, landingVerdict, landing)
+    .join('\n').includes('dvh'));
+  // Dirty shadow gate fires on repair HTML.
+  const dirtyHtml = '<main data-viewport="1440x900"><style>.card{box-shadow:0 12px 32px rgba(0,0,0,.16)}</style></main>';
+  assert.ok(checkRepairDeterministic(dirtyHtml, landingVerdict, landing)
+    .join('\n').includes('Dirty shadow'));
+  // Eval cases classify to sane contexts (trigger eval, no model).
+  for (const c of EVAL_CASES) {
+    const cctx = classifyScreenContext({ scope:c.scope, message:c.screen, hasImage:true });
+    assert.ok(promptBlocksForContext(cctx).includes('core'), c.id);
+    if (/dashboard|console/i.test(c.screen) && c.scope === 'Desktop')
+      assert.ok(cctx.isDashboard, c.id);
+    if (c.id === 'form-placeholder-only') assert.ok(cctx.hasForm, c.id);
+  }
+}
+console.log('rule registry trigger/gate/eval tests passed');

@@ -46,7 +46,7 @@ export const RULE_PACKS = {
     version_seen: 'Taste Skill 2.6, seen 2027-01-02',
     licence: 'MIT upstream; distilled rules only here.',
     rules: [
-      'Dashboard first sentence is the decision, not a greeting or health summary.',
+      'Rank the decision by size, position and state; a dashboard is a workbench, never a report with analysis sentences as body copy.',
       'Rank risk and next action; equal KPI cards with no decision fail.',
       'Repair preserves layout, brand and content; check the rendered result, not the code claim.',
       'Plain copy, one design system, direct labels on data.',
@@ -65,17 +65,20 @@ export const RULE_PACKS = {
   },
 };
 
-// Deterministic selective picking. Same screen facts in, same packs out.
-export function selectRulePacks({ scope = 'Unknown', message = '', codeText = '', hasImage = false } = {}) {
+// Deterministic selective picking from the classified context.
+// Desktop alone never means dashboard; taste fires only when
+// inventory classified the screen as a dashboard. Packs are deltas
+// only: anything Joe core already says is not repeated here.
+export function selectRulePacks({ ctx = null, scope = 'Unknown', message = '', codeText = '', hasImage = false } = {}) {
   const text = `${message}\n${codeText}`.toLowerCase();
   const picks = ['impeccable'];
-  const dashboard = /dashboard|kpi|metric|sidebar|analytics|report|admin|table|chart/.test(text)
-    || scope === 'Desktop';
-  if (scope === 'Mobile' || scope === 'Tablet') picks.push('apple');
-  if (dashboard) picks.push('taste');
-  if (/animat|motion|transition|thinking|queue|steer|drag|sheet|modal|toast/.test(text)) picks.push('emil');
-  if (codeText || /form|input|checkout|sign ?up|login|button|web|html|css/.test(text)) picks.push('vercel');
-  if (hasImage && picks.length < 2) picks.push(scope === 'Desktop' ? 'taste' : 'apple');
+  const isDashboard = ctx ? Boolean(ctx.isDashboard)
+    : /dashboard|kpi|metric|analytics/.test(text);
+  const effScope = ctx?.scope || scope;
+  if (isDashboard) picks.push('taste');
+  if (ctx ? ctx.hasForm : (codeText || /form|input|checkout|sign ?up|login/.test(text))) picks.push('vercel');
+  if (ctx ? ctx.hasMotion : /animat|motion|transition|thinking|queue|steer|drag|sheet|modal|toast/.test(text)) picks.push('emil');
+  if (effScope === 'Mobile' || effScope === 'Tablet') picks.push('apple');
   return [...new Set(picks)].slice(0, 3).map((id) => RULE_PACKS[id]);
 }
 

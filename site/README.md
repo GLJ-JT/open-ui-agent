@@ -91,7 +91,7 @@ lives in the critique prompt and impeccable rule pack
 (`functions/api/chat.js`, `functions/_lib/rule-packs.mjs`), the
 repair token contract, the code scan `dirty_shadows` count, and
 frozen eval cases `dirty-single-shadow-menu` and
-`layered-shadow-floating-only`. Origin: `rules/joe-ui-standard.md` and `rules/tokens.json` at repo root. Origin wins every conflict. Run `node site/scripts/sync-joe-ui.mjs` after editing origin; it regenerates site shadow tokens, repair prompt lines and `rules/generated/`. Never edit generated copies.
+`layered-shadow-floating-only`. Origin: `rules/joe-ui-standard.md` (intention), `rules/tokens.json` (numbers) and `rules/registry.json` (routing) at repo root. Origin wins every conflict. Run `node site/scripts/sync-joe-ui.mjs` after editing origin; it validates registry against MD and tokens, regenerates conditional prompt blocks (`functions/_lib/generated-prompt-blocks.mjs`: core/workbench/mobile/form/motion), site shadow tokens, repair prompt lines and `rules/generated/`. Runtime classifies once after inventory; critique, repair, rescore and gates all read that context. Never edit generated copies.
 
 ## Deploy
 
