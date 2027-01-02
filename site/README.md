@@ -39,6 +39,20 @@ Font note: Plus Jakarta Sans loads from joetao.me font files, the
 only portfolio dependency left. Self-host the two woff2 files under
 `public/assets/fonts/` later to remove it.
 
+## Shadow rule
+
+Layered or none. Flat cards, rows, panels and buttons get no shadow.
+Floating menu, modal, composer, toast and chip use layered tokens:
+hairline edge, contact, penumbra, ambient, x offset 0, negative
+spread, ink tinted rgba(17,17,19,a), opacity .06 down to .025.
+One big grey blur is a dirty shadow and fails critique. The rule
+lives in the critique prompt and impeccable rule pack
+(`functions/api/chat.js`, `functions/_lib/rule-packs.mjs`), the
+repair token contract, the code scan `dirty_shadows` count, and
+frozen eval cases `dirty-single-shadow-menu` and
+`layered-shadow-floating-only`. Canonical token values:
+joetao design system DESIGN.md section 8.
+
 ## Deploy
 
 Git connected (Workers Builds) settings for this repo:
