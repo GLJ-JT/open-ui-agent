@@ -5,6 +5,9 @@
 //   GET  /                      chat app (static asset)
 //   GET  /admin/                learning admin (static asset, noindex)
 //   POST /api/chat              NDJSON status, critique, repair stream
+//   POST /api/jobs              start background check, returns job id
+//   GET  /api/jobs/:id          poll job events, reconnect by id
+//   DELETE /api/jobs/:id        cancel a running job
 //   /api/feedback               episodes, summary, admin actions
 //   POST /api/learning/run      admin only, manual reflection+eval run
 //   scheduled 03:10 UTC daily   reflection, then eval, sequential
@@ -21,6 +24,7 @@ import {
   onRequestDelete as feedbackDelete,
 } from '../functions/api/feedback.js';
 import { runLearning } from './learning.js';
+import { createJob, getJob, deleteJob } from './jobs.js';
 
 function json(status, payload) {
   return new Response(JSON.stringify(payload), {
@@ -29,10 +33,20 @@ function json(status, payload) {
   });
 }
 
-async function handleApi(request, env, url) {
+async function handleApi(request, env, url, ctx) {
   if (url.pathname === '/api/chat') {
     if (request.method !== 'POST') return json(405, { error: 'POST only.' });
     return chatPost({ request, env });
+  }
+  if (url.pathname === '/api/jobs') {
+    if (request.method !== 'POST') return json(405, { error: 'POST only.' });
+    return createJob({ request, env, ctx });
+  }
+  const jobMatch = url.pathname.match(/^\/api\/jobs\/([0-9a-f-]{36})$/i);
+  if (jobMatch) {
+    if (request.method === 'GET') return getJob({ env, id: jobMatch[1] });
+    if (request.method === 'DELETE') return deleteJob({ env, id: jobMatch[1] });
+    return json(405, { error: 'GET or DELETE only.' });
   }
   if (url.pathname === '/api/feedback') {
     if (request.method === 'GET') return feedbackGet({ request, env });
@@ -53,9 +67,9 @@ async function handleApi(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    if (url.pathname.startsWith('/api/')) return handleApi(request, env, url);
+    if (url.pathname.startsWith('/api/')) return handleApi(request, env, url, ctx);
     // Everything else is a static asset: /, /admin/, fonts, headers file.
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return json(404, { error: 'Static assets binding not configured.' });

@@ -8,8 +8,9 @@
 //   {type:'verdict',verdict:{...},historyName} PASS/ESCALATE, then done
 //   {type:'error',message}
 // Free Gemini models only (Joe blocked all paid Gemini activity forever,
-// 2026-12-31): best free model first for all thinking, Helium, then
-// Hydrogen, Flash, Flash-Lite only on busy, error or timeout. Key is the
+// 2026-12-31). Stage routing (Joe, 2027-01-02): cheap reading stages
+// (inventory, blind brief) start on Flash-Lite, judgement stages
+// (synthesis, repair) start on Helium. Key is the
 // OPEN_UI_AGENT Worker secret on this isolated project, server-side only, never sent to browser.
 //
 // Learning loop: shared feedback episodes live in KV (feedback.js).
@@ -74,6 +75,51 @@ export function modelOrder(preferModel) {
   const i = FREE_MODELS.indexOf(preferModel);
   return i >= 0 ? FREE_MODELS.slice(i) : [...FREE_MODELS];
 }
+// Stage routing: reading is cheap, judgement is not. Inventory and
+// blind brief start on Flash-Lite and fall back UP the chain only if
+// it is busy; synthesis, critique and repair start on Helium and fall
+// back down. A picked model stays a ceiling for every stage: no
+// stage may use a model better than the pick, so picking Flash-Lite
+// means every stage is Flash-Lite only, picking Flash caps reading
+// fallback at Flash. Paid models are never in the allowlist.
+const STAGE_START = {
+  inventory: 'gemini-3.5-flash-lite',
+  brief: 'gemini-3.5-flash-lite',
+  synthesis: 'gemini-helium',
+  critique: 'gemini-helium',
+  repair: 'gemini-helium',
+  question: 'gemini-helium',
+};
+export function stageModelOrder(stageKind, preferModel, startModel = null) {
+  const start = startModel && FREE_MODELS.includes(startModel)
+    ? startModel : (STAGE_START[stageKind] || 'gemini-helium');
+  const startIdx = FREE_MODELS.indexOf(start);
+  // Reading stages fall back up (lite, flash, hydrogen, helium);
+  // judgement stages fall back down (helium, hydrogen, flash, lite).
+  const idx = (stageKind === 'inventory' || stageKind === 'brief')
+    ? FREE_MODELS.map((_, i) => i).filter((i) => i <= startIdx).reverse()
+    : FREE_MODELS.map((_, i) => i).filter((i) => i >= startIdx);
+  const ceilingIdx = FREE_MODELS.indexOf(preferModel);
+  return idx.filter((i) => ceilingIdx < 0 || i >= ceilingIdx)
+    .map((i) => FREE_MODELS[i]);
+}
+// Busy backoff: 429/503 means Google capacity, hammering the next
+// model immediately makes it worse. Wait, doubling each switch,
+// before trying the next model. No cap on the model attempt itself;
+// this only spaces attempts out. Shape/parse errors never wait.
+export const BUSY_BACKOFF_BASE_MS = 2000;
+export function busyBackoffMs(switchIndex, baseMs = BUSY_BACKOFF_BASE_MS) {
+  return Math.min(16000, baseMs * 2 ** Math.max(0, switchIndex));
+}
+export function isBusyError(err) {
+  const code = Number(err?.status) || 0;
+  return code === 429 || code === 503;
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Pocket stagger: inventory starts first, blind brief starts a beat
+// later so both pockets do not hit the same free quota in the same
+// instant. They still overlap; wall time stays the slower pocket.
+export const POCKET_STAGGER_MS = 1500;
 // Why a model attempt failed, in plain words for the thinking line.
 // Busy, timeout, shape and parse are different problems with different
 // owners (Google capacity vs our budget vs our schema vs model output),
@@ -146,9 +192,9 @@ export function lowConfidenceBriefFields(brief) {
   const c = brief?.confidence && typeof brief.confidence === 'object' ? brief.confidence : {};
   return BRIEF_CORE_FIELDS.filter((f) => String(c[f] || '').toLowerCase() === 'low');
 }
-export const INVENTORY_SHAPE = `Read the screen section by section, no sequence, do not judge. Return ONLY this JSON, short fields, max 14 regions, max 16 items each, purpose max 12 words, items short exact labels/values:
-{"is_dashboard":true,"brand":"","industry":"sales operations","scope":"Desktop","inventory":{"app":"Sales Analysis Dashboard","layout":"header, KPI row, chart grid","palette":{"bg":"#2a0a4a","surface":"#3d1470","text":"#ffffff","muted":"#cbb8e8","accent":"#a855f7"},"charts":3,"tables":1,"regions":[{"name":"Header","purpose":"title and year filter","items":["Sales Analysis Dashboard","Filter by year 2011-2016"]},{"name":"KPI row","purpose":"headline health metrics","items":["Quarterly Rev Growth -94.34% CRITICAL"]}],"unread":["small scatter labels unread"]}}
-Transcribe labels/stats exactly, every metric value, every table column name and row value, every filter option and primary action label. charts/tables count every chart and table section; copy never replaces them later. Cover Left panel, header, each bento section. Blurred/cropped/too small goes in unread, never guessed. Inferred purpose labelled inferred.`;
+export const INVENTORY_SHAPE = `Inventory only, do not judge, no prose. JSON only, max 14 regions, max 16 items each, purpose max 8 words, items exact short label+value:
+{"is_dashboard":true,"brand":"","industry":"sales operations","scope":"Desktop","inventory":{"app":"","layout":"header, KPI row, chart grid","palette":{"bg":"#hex","surface":"#hex","text":"#hex","muted":"#hex","accent":"#hex"},"charts":3,"tables":1,"regions":[{"name":"KPI row","purpose":"headline metrics","items":["Quarterly Rev Growth -94.34% CRITICAL"]}],"unread":["scatter labels"]}}
+Cover Left panel, header, each bento section. Every metric value, table column and row value, filter option, primary action. charts/tables = exact counts. Blurred/cropped goes in unread, never guessed. Inferred purpose labelled inferred.`;
 export const BLINDED_BRIEF_SHAPE = `You write a product brief blind. You have NOT seen any UI, screen, copy or layout, and must not invent any. From industry/brand/category alone return JSON only:
 {"user":"who uses this in their job","job":"what they are trying to get done","biggest_interest":"what they care about most","current_step":"where they are in the business operation when they open this","desired_next_step":"what they want to do next after getting what they need","likely_interactions":["what they would click, filter, drill into, write or send"],"business_goal":"what the business gains when this works",
 "confidence":{"user":"high|medium|low","job":"high|medium|low","biggest_interest":"high|medium|low","current_step":"high|medium|low","desired_next_step":"high|medium|low","business_goal":"high|medium|low"},
@@ -907,8 +953,9 @@ export function sanitizeDissection(d) {
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
-export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null}) {
-  const order = modelOrder(preferModel);
+export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null,stageKind=null,startModel=null,backoffBaseMs=BUSY_BACKOFF_BASE_MS}) {
+  const order = stageKind ? stageModelOrder(stageKind, preferModel, startModel)
+    : modelOrder(preferModel);
   // No time cap: each attempt runs until Gemini returns or errors.
   // One attempt per model, no same-model retry.
   let lastErr=null;
@@ -930,7 +977,15 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
       prevFailure=stageFailureReason(err,MODEL_LABEL[model]);
       const code=err?.status||0;
       if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
-      // shape/parse/timeout/busy: next model immediately, no retry burn.
+      // Busy: exponential backoff before switching model, so a
+      // capacity problem is not hammered. Shape/parse: next model
+      // immediately, waiting cannot fix our schema or its output.
+      if (isBusyError(err) && i < order.length - 1 && backoffBaseMs > 0) {
+        const waitMs = busyBackoffMs(i, backoffBaseMs);
+        status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
+          'Backing off before the next model, not hammering free quota');
+        await sleep(waitMs);
+      }
     }
   }
   throw lastErr||new Error('stage failed');
@@ -945,7 +1000,7 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
 async function buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel = null }) {
   const heartbeatMs = REPAIR_HEARTBEAT_MS;
   const startedAt = Date.now();
-  const repairOrder = modelOrder(preferModel);
+  const repairOrder = stageModelOrder('repair', preferModel);
   let currentRepairModel = repairOrder[0];
   const heartbeat = setInterval(() => {
     try {
@@ -1008,6 +1063,12 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
           if (stageFailureReason(err, MODEL_LABEL[model]).kind === 'timeout') timedOut = true;
           console.warn(`[OpenUIAgent] repair ${model} failed:`,
             String(err?.status || err).slice(0, 120));
+          if (isBusyError(err) && modelIndex < repairOrder.length - 1) {
+            const waitMs = busyBackoffMs(modelIndex);
+            status('preparing', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
+              'Backing off before the next model, not hammering free quota');
+            await sleep(waitMs);
+          }
         }
       }
       if (!candidate) {
@@ -1028,7 +1089,8 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
           const rs = await callStage({apiKey,status,label:'Rescoring repair',
             parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nFrame ${vp.width}x${vp.height} aspect ${vp.aspect}, submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}. Deterministic criticals already found: ${JSON.stringify(detCriticals)}\nCompleteness checklist:\n${inventoryChecklist(verdict.inventory).join('\n')}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
             system:RESCORE_SHAPE,maxTokens:900,
-            preferModel:verdict.dissection.score_standard?.model_id||null,
+            preferModel, stageKind:'synthesis',
+            startModel:verdict.dissection.score_standard?.model_id||null,
             validate:(j)=>Array.isArray(j.breakdown)&&j.breakdown.length>0});
           const afterBreakdown=rs.json.breakdown.slice(0,6).map((x)=>({
             part:clip(x?.part,80),points:Math.max(0,Math.min(Number(x?.max)||20,Number(x?.points)||0)),
@@ -1092,6 +1154,23 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
   }
 }
 
+// Result cache: same screen + same question + same model ceiling +
+// same prompt version returns the stored verdict, no model call.
+// Key is a SHA-256 of the attachment bytes, never the image itself
+// in the key. Stored in the same KV as episodes, 7 day TTL. Only
+// completed verdicts are cached; errors and failed repairs rerun.
+export const CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
+export async function cacheKeyFor({ message, imageData, codeText, preferModel, promptVersion }) {
+  if (!imageData && !codeText) return null;
+  const material = [promptVersion, preferModel || 'auto', message,
+    imageData || '', codeText || ''].join('\n');
+  const digest = await crypto.subtle.digest('SHA-256',
+    new TextEncoder().encode(material));
+  const hex = [...new Uint8Array(digest)]
+    .map((b) => b.toString(16).padStart(2, '0')).join('');
+  return `cache:${hex}`;
+}
+
 export async function onRequestPost({ request, env }) {
   // Same-origin only: reject cross-origin browser posts outright.
   const origin = request.headers.get('origin');
@@ -1120,7 +1199,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const preferModel = resolveModelPreference(body?.model);
-  const firstModelLabel = MODEL_LABEL[preferModel || FREE_MODELS[0]];
+  const firstModelLabel = MODEL_LABEL[stageModelOrder('synthesis', preferModel)[0]];
   const message = String(body?.message || 'Check this UI').trim().slice(0, MAX_MESSAGE_CHARS)
     || 'Check this UI';
   const attachments = Array.isArray(body?.attachments) ? body.attachments.slice(0, 4) : [];
@@ -1157,6 +1236,9 @@ export async function onRequestPost({ request, env }) {
 
   const promotedLessons = await loadPromotedLessons(env);
   const promptVersion = effectivePromptVersion(promotedLessons);
+  const cacheKey = body?.mode === 'repair' ? null : await cacheKeyFor({
+    message, imageData: imagePart?.inlineData?.data || '',
+    codeText, preferModel, promptVersion });
   // Selective borrowed packs: picked deterministically from the surface,
   // at most three, Joe core rules always win. Whole skills never dumped.
   const scopeForPacks = inferScope(message,
@@ -1177,6 +1259,27 @@ export async function onRequestPost({ request, env }) {
         try { emit({ type: 'ping' }); } catch { /* stream closed */ }
       }, 15000);
       try {
+        // Cache hit: same screen checked before, stored verdict
+        // returns instantly, zero model calls, labelled as cached.
+        if (cacheKey && env.EPISODES) {
+          try {
+            const cachedRaw = await env.EPISODES.get(cacheKey);
+            const cached = cachedRaw ? JSON.parse(cachedRaw) : null;
+            if (cached?.verdict?.decision) {
+              status('reading', 'Cached result, same screen',
+                'Stored verdict returned, no model call made');
+              if (cached.verdict.decision === 'FAIL') {
+                emit({ type: 'critique', historyName: cached.historyName,
+                  verdict: { ...cached.verdict, fix_html: '', repair_status: 'building' } });
+                emit({ type: 'repair', verdict: cached.verdict, historyName: cached.historyName });
+              } else {
+                emit({ type: 'verdict', verdict: cached.verdict, historyName: cached.historyName });
+              }
+              emit({ type: 'done' });
+              return;
+            }
+          } catch { /* cache read failure never blocks a check */ }
+        }
         // Repair-only retry: critique and inventory already exist,
         // rerun just the bounded repair stage. No re-judging.
         if (body?.mode === 'repair' && body?.verdict?.decision === 'FAIL') {
@@ -1244,18 +1347,25 @@ export async function onRequestPost({ request, env }) {
               :/property|housing|rent/.test(hintText)?'property operations dashboard'
               :/compliance|factory|quota|regulation/.test(hintText)?'compliance operations dashboard'
               :'business operations dashboard';
-            status('judging','Writing blinded product brief','Parallel pocket with inventory, no UI or copy seen');
+            status('judging','Writing blinded product brief','Staggered pocket with inventory, no UI or copy seen');
             // Both pockets settle together: no orphan brief status
             // lines leaking into the fallback if inventory fails first.
+            // Slim inventory input: labels and numbers only, the
+            // long judging prompt is not re-sent to the reader.
+            const inventoryParts = imagePart
+              ? [{ text: `Inventory this ${scopeHint} screen. Labels, values, regions only.` }, imagePart]
+              : [{ text: `Inventory this UI code. Labels, values, regions only.\n\nCODE:\n${codeText.slice(0, 40000)}` }];
             const [invResult, briefResult] = await Promise.allSettled([
-              callStage({apiKey,status,preferModel,label:'Reading sections',
-                parts:input, system:INVENTORY_SHAPE, maxTokens:2600,
-                
+              callStage({apiKey,status,preferModel,stageKind:'inventory',label:'Reading sections',
+                parts:inventoryParts, system:INVENTORY_SHAPE, maxTokens:1800,
                 coerce:coerceInventoryStage}),
-              callStage({apiKey,status,preferModel,label:'Writing blinded brief',
-                parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
-                system:BLINDED_BRIEF_SHAPE, maxTokens:1000,
-                validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)}),
+              // Stagger: brief starts a beat after inventory so the
+              // pockets do not hit free quota in the same instant.
+              (async () => { await sleep(POCKET_STAGGER_MS);
+                return callStage({apiKey,status,preferModel,stageKind:'brief',label:'Writing blinded brief',
+                  parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
+                  system:BLINDED_BRIEF_SHAPE, maxTokens:700,
+                  validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)}); })(),
             ]);
             if (invResult.status === 'rejected') throw invResult.reason;
             if (briefResult.status === 'rejected') throw briefResult.reason;
@@ -1270,7 +1380,7 @@ export async function onRequestPost({ request, env }) {
             if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
             status('judging','Synthesising data and context','After inventory and brief: ideal, predicted gaze, score, then keep and fix');
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
-            const synth = await callStage({apiKey,status,preferModel,label:'Synthesising verdict',
+            const synth = await callStage({apiKey,status,preferModel,stageKind:'synthesis',label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
               system:synthSystem, maxTokens:3000,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
@@ -1294,7 +1404,7 @@ export async function onRequestPost({ request, env }) {
             verdict.model = MODEL_LABEL[synth.model];
             status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
           } else {
-            const stage = await callStage({apiKey,status,preferModel,label:'Judging the question',
+            const stage = await callStage({apiKey,status,preferModel,stageKind:'question',label:'Judging the question',
               parts:input, system:systemInstruction, maxTokens:2500,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(stage.json), scopeHint);
@@ -1309,7 +1419,7 @@ export async function onRequestPost({ request, env }) {
           if ((imagePart || codeText) && !verdict) {
             try {
               status('judging','Dissection unavailable, judging directly','Critique first, no fake dissection');
-              const fb = await callStage({apiKey,status,preferModel,label:'Judging the UI',
+              const fb = await callStage({apiKey,status,preferModel,stageKind:'critique',label:'Judging the UI',
                 parts:input, system:systemInstruction, maxTokens:2500,
                 
                 validate:(j)=>Boolean(j?.decision&&j?.focal)});
@@ -1323,6 +1433,15 @@ export async function onRequestPost({ request, env }) {
         }
         if (verdict) verdict.viewport = repairViewport(verdict.scope,
           image ? Number(image.width) || 0 : 0, image ? Number(image.height) || 0 : 0);
+        const storeCache = async () => {
+          if (!cacheKey || !env.EPISODES || !verdict) return;
+          if (verdict.decision === 'FAIL' && verdict.repair_status !== 'passed') return;
+          try {
+            await env.EPISODES.put(cacheKey,
+              JSON.stringify({ verdict, historyName, cached_at: new Date().toISOString() }),
+              { expirationTtl: CACHE_TTL_SECONDS });
+          } catch { /* cache write failure never blocks a verdict */ }
+        };
         if (verdict && verdict.decision === 'FAIL') {
           // Critique first: the verdict is usable now, repair is a
           // separate bounded stage that updates the same card.
@@ -1331,8 +1450,10 @@ export async function onRequestPost({ request, env }) {
           emit({ type: 'critique', historyName,
             verdict: { ...verdict, fix_html: '', repair_status: 'building' } });
           await buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel });
+          await storeCache();
           emit({ type: 'repair', verdict, historyName });
         } else if (verdict) {
+          await storeCache();
           emit({ type: 'verdict', verdict, historyName });
         }
         if (!verdict) {

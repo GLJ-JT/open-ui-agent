@@ -343,7 +343,8 @@ assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
       status:(s,l,d)=>details.push(d), label:'Reading sections',
       validate:(j)=>Boolean(j?.decision)});
     assert.equal(st.model,'gemini-4-hydrogen');
-    assert.ok(details[1].includes('Helium busy (503)'), details.join(' | '));
+    assert.ok(details.join(' | ').includes('Helium busy (503)'), details.join(' | '));
+    assert.ok(details.join(' | ').includes('Backing off'), details.join(' | '));
     assert.ok(!details.join(' ').includes('busy, timed out or shape invalid'));
   } finally { globalThis.fetch = rf; }
 }
@@ -359,7 +360,7 @@ assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
     await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
       status:(s,l,d)=>details.push(d), label:'Reading sections',
       validate:(j)=>Boolean(j?.decision)});
-    assert.ok(details[1].includes('not valid JSON'), details.join(' | '));
+    assert.ok(details.join(' | ').includes('not valid JSON'), details.join(' | '));
   } finally { globalThis.fetch = rf; }
 }
 // Chosen Flash-Lite skips every earlier model even when it fails:
@@ -421,3 +422,116 @@ console.log('retry label / parallel pocket tests passed');
   assert.ok(indexHtml.includes('No client watchdog'));
 }
 console.log('no artificial time cap tests passed');
+
+// Model response fixes (Joe, 2027-01-02): stage routing, pocket
+// stagger, busy backoff, slim inventory, result cache, server job.
+{
+  const { stageModelOrder, busyBackoffMs, isBusyError, cacheKeyFor,
+    POCKET_STAGGER_MS } = await import('../functions/api/chat.js');
+  // Reading starts Flash-Lite, falls back up; judgement Helium down.
+  assert.deepEqual(stageModelOrder('inventory', null),
+    ['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-4-hydrogen','gemini-helium']);
+  assert.deepEqual(stageModelOrder('brief', null)[0], 'gemini-3.5-flash-lite');
+  assert.deepEqual(stageModelOrder('synthesis', null),
+    ['gemini-helium','gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']);
+  assert.deepEqual(stageModelOrder('repair', null)[0], 'gemini-helium');
+  // Picked ceiling holds every stage: lite pick = lite everywhere,
+  // flash pick caps reading fallback at flash, synthesis at flash.
+  assert.deepEqual(stageModelOrder('inventory', 'gemini-3.5-flash-lite'), ['gemini-3.5-flash-lite']);
+  assert.deepEqual(stageModelOrder('synthesis', 'gemini-3.5-flash-lite'), ['gemini-3.5-flash-lite']);
+  assert.deepEqual(stageModelOrder('inventory', 'gemini-3.8-flash'),
+    ['gemini-3.5-flash-lite','gemini-3.8-flash']);
+  assert.deepEqual(stageModelOrder('synthesis', 'gemini-3.8-flash'),
+    ['gemini-3.8-flash','gemini-3.5-flash-lite']);
+  // Paid can never enter: every routed model is in the free list.
+  for (const kind of ['inventory','brief','synthesis','repair','critique','question'])
+    for (const m of stageModelOrder(kind, null))
+      assert.ok(m.startsWith('gemini-') && !m.includes('paid'));
+  // Busy backoff doubles, caps, only busy errors wait.
+  assert.equal(busyBackoffMs(0), 2000);
+  assert.equal(busyBackoffMs(1), 4000);
+  assert.equal(busyBackoffMs(2), 8000);
+  assert.equal(busyBackoffMs(9), 16000);
+  assert.equal(isBusyError({status:503}), true);
+  assert.equal(isBusyError({status:429}), true);
+  assert.equal(isBusyError({shape:true}), false);
+  assert.ok(POCKET_STAGGER_MS > 0);
+  // Inventory stage actually calls Flash-Lite first in Auto.
+  const urls = []; const rf = globalThis.fetch;
+  globalThis.fetch = async (url) => { urls.push(String(url));
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"regions":[{"name":"KPI","items":["72%"]}]}'}]}}]}),
+      {status:200, headers:{'content-type':'application/json'}}); };
+  try {
+    const st = await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+      status:()=>{}, label:'Reading sections', stageKind:'inventory',
+      coerce:coerceInventoryStage});
+    assert.equal(st.model, 'gemini-3.5-flash-lite');
+    assert.ok(urls[0].includes('gemini-3.5-flash-lite'));
+  } finally { globalThis.fetch = rf; }
+  // Cache key: stable same screen, changes with question/model,
+  // null without attachment.
+  const k1 = await cacheKeyFor({message:'check', imageData:'abc', codeText:'', preferModel:null, promptVersion:'v1'});
+  const k2 = await cacheKeyFor({message:'check', imageData:'abc', codeText:'', preferModel:null, promptVersion:'v1'});
+  const k3 = await cacheKeyFor({message:'other', imageData:'abc', codeText:'', preferModel:null, promptVersion:'v1'});
+  assert.equal(k1, k2); assert.notEqual(k1, k3);
+  assert.ok(k1.startsWith('cache:') && !k1.includes('abc'));
+  assert.equal(await cacheKeyFor({message:'q', imageData:'', codeText:'', preferModel:null, promptVersion:'v1'}), null);
+  // Slim inventory prompt: no long judging prose, still complete.
+  assert.ok(INVENTORY_SHAPE.length < 900, String(INVENTORY_SHAPE.length));
+  const { readFileSync } = await import('node:fs');
+  const chatSrc = readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  assert.ok(chatSrc.includes("stageKind:'inventory'") && chatSrc.includes("stageKind:'brief'"));
+  assert.ok(chatSrc.includes("stageKind:'synthesis'") && chatSrc.includes('POCKET_STAGGER_MS'));
+  assert.ok(chatSrc.includes('Cached result, same screen'));
+  const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(indexHtml.includes('/api/jobs') && indexHtml.includes('pollJob'));
+  assert.ok(indexHtml.includes('result-cache') && indexHtml.includes('loadJob'));
+}
+console.log('model response routing/backoff/cache tests passed');
+
+// Server job: create, background run, poll, cancel, stale interrupt.
+{
+  const store = new Map();
+  const jobKv = {
+    async get(k) { return store.get(k) ?? null; },
+    async put(k, v) { store.set(k, v); },
+    async delete(k) { store.delete(k); },
+    async list() { return { keys: [], list_complete: true }; },
+  };
+  const { publicJob, JOB_STALE_MS } = await import('../src/jobs.js');
+  assert.equal(publicJob({id:'x',status:'running',events:[],updated_at:0}, JOB_STALE_MS + 1).status, 'interrupted');
+  assert.equal(publicJob({id:'x',status:'done',events:[],updated_at:0}, JOB_STALE_MS + 1).status, 'done');
+  // No KV: clean 503, frontend falls back to direct stream.
+  res = await worker.fetch(req('/api/jobs', { method:'POST', body:'{}' }), {});
+  assert.equal(res.status, 503);
+  // Create job with mocked Gemini: text question, Flash-Lite ceiling
+  // pick so exactly the picked model answers synthesis.
+  const rf = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify(
+    {candidates:[{content:{parts:[{text:'{"decision":"ESCALATE","scope":"Unknown","focal":"Upload a screen","proof":[],"reasoning":"No screen","evidence":[],"fix_text":""}'}]}}]}),
+    {status:200, headers:{'content-type':'application/json'}});
+  try {
+    let waited = null;
+    const ctx = { waitUntil(p) { waited = p; } };
+    res = await worker.fetch(req('/api/jobs', { method:'POST',
+      headers:{ origin: base, 'content-type':'application/json' },
+      body: JSON.stringify({ message:'check', model:'gemini-3.5-flash-lite' }) }),
+      { EPISODES: jobKv, OPEN_UI_AGENT: 'test-key' }, ctx);
+    assert.equal(res.status, 202);
+    const { id } = await res.json();
+    assert.ok(/^[0-9a-f-]{36}$/.test(id));
+    await waited;
+    res = await worker.fetch(req('/api/jobs/' + id), { EPISODES: jobKv });
+    const job = await res.json();
+    assert.equal(job.status, 'done');
+    assert.ok(job.events.some(ev => ev.type === 'verdict'));
+    assert.ok(![...store.keys()].some(k => k.startsWith('jobpayload:')), 'payload deleted');
+    // Unknown and malformed ids 404.
+    res = await worker.fetch(req('/api/jobs/00000000-0000-0000-0000-000000000000'), { EPISODES: jobKv });
+    assert.equal(res.status, 404);
+    // Cancel marks record.
+    res = await worker.fetch(req('/api/jobs/' + id, { method:'DELETE' }), { EPISODES: jobKv });
+    assert.equal((await res.json()).status, 'cancelled');
+  } finally { globalThis.fetch = rf; }
+}
+console.log('server job tests passed');

@@ -16,6 +16,9 @@ Portfolio temp copy removed. This Worker is the only Open UI Agent site.
 - `/` chat app, upload image or HTML, verdict, repair preview
 - `/admin/` candidate rules, eval scores, approve or discard
 - `POST /api/chat` NDJSON status, critique, repair stream
+- `POST /api/jobs` background check, returns job id; `GET /api/jobs/:id`
+  polls events and reconnects after leaving the browser;
+  `DELETE /api/jobs/:id` cancels
 - `/api/feedback` shared episodes, public summary, admin actions
 - `POST /api/learning/run` admin only, manual reflection+eval run
 - Cron `10 3 * * *` (03:10 UTC daily) reflection, then eval,
@@ -31,10 +34,24 @@ Portfolio temp copy removed. This Worker is the only Open UI Agent site.
   frozen eval
 - `tests/` local mocks: learning run, API, routing, scheduled
 
-Models: free Gemini only, best first, Helium, Hydrogen, Flash,
-Flash-Lite fallback on busy or timeout. Paid Gemini stays blocked.
-A picked model is a ceiling: earlier models are skipped entirely,
-fallback only goes down from the pick.
+Models: free Gemini only, paid stays blocked. Stage routing:
+inventory and blind brief start on Flash-Lite (cheap reading, fall
+back up only if busy), synthesis, critique and repair start on
+Helium. A picked model is a ceiling for every stage: no stage uses
+a model better than the pick. Busy 429/503 backs off exponentially
+(2s, 4s, 8s, cap 16s) before switching model. Pockets stagger:
+brief starts 1.5s after inventory so they do not hit free quota in
+the same instant. Same screen + question + ceiling + prompt
+version returns a cached verdict from KV (7 days) and from
+localStorage on the device, zero model calls.
+
+Server job limits, honest: background run uses `ctx.waitUntil`,
+which Cloudflare may still cut on very long runs; the job then
+reports interrupted on poll instead of pretending, and a rerun of
+a completed same screen returns from cache. KV event appends batch
+every 2s and KV is eventually consistent, so polling can lag the
+live stream by a few seconds. Job payload, including the image,
+lives in KV only while running (1h TTL, deleted on completion).
 
 ## Dashboard dissection sequence and model timing
 

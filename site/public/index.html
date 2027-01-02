@@ -216,7 +216,20 @@ const Persistence = {
   saveQueue(queue) { try { localStorage.setItem(this.QUEUE_KEY, JSON.stringify(queue.slice(0, 20))); } catch {} },
   SHARED_KEY: 'open-ui-agent.shared.v1',
   loadShared() { try { return JSON.parse(localStorage.getItem(this.SHARED_KEY) || '[]'); } catch { return []; } },
-  saveShared(list) { try { localStorage.setItem(this.SHARED_KEY, JSON.stringify(list.slice(0, 50))); } catch {} }
+  saveShared(list) { try { localStorage.setItem(this.SHARED_KEY, JSON.stringify(list.slice(0, 50))); } catch {} },
+  CACHE_KEY: 'open-ui-agent.result-cache.v1',
+  loadCache() { try { return JSON.parse(localStorage.getItem(this.CACHE_KEY) || '{}'); } catch { return {}; } },
+  saveCacheEntry(key, entry) {
+    try {
+      const all = this.loadCache(); all[key] = entry;
+      const keys = Object.keys(all).slice(-8);
+      localStorage.setItem(this.CACHE_KEY,
+        JSON.stringify(Object.fromEntries(keys.map(k => [k, all[k]]))));
+    } catch {}
+  },
+  JOB_KEY: 'open-ui-agent.job.v1',
+  saveJob(id) { try { id ? localStorage.setItem(this.JOB_KEY, id) : localStorage.removeItem(this.JOB_KEY); } catch {} },
+  loadJob() { try { return localStorage.getItem(this.JOB_KEY); } catch { return null; } }
 };
 
 /* ---------- 2. State store ---------- */
@@ -366,7 +379,108 @@ const Transport = {
       signature: 'Build checkout-v2, Standard Joe Tao v1, hash 9f31c2' } };
     yield { type: 'done' };
   },
+  async cacheKey(payload) {
+    if (payload.mode === 'repair' || !payload.attachments?.length) return null;
+    try {
+      const material = JSON.stringify([payload.model || 'auto', payload.message,
+        payload.attachments.map(a => a.data_url || a.text || '')]);
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(material));
+      return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+    } catch { return null; }
+  },
   async *checkLive(payload, signal) {
+    // Local result cache: same screen, same question, same model
+    // ceiling returns the stored verdict, no network, no model.
+    const key = await this.cacheKey(payload);
+    if (key) {
+      const hit = Persistence.loadCache()[key];
+      if (hit?.verdict?.decision) {
+        yield { type: 'status', label: 'Cached result, same screen',
+          detail: 'Stored on this device, no model call made' };
+        if (hit.verdict.decision === 'FAIL') {
+          yield { type: 'critique', historyName: hit.historyName,
+            verdict: { ...hit.verdict, fix_html: '', repair_status: 'building' } };
+          yield { type: 'repair', verdict: hit.verdict, historyName: hit.historyName };
+        } else {
+          yield { type: 'verdict', verdict: hit.verdict, historyName: hit.historyName };
+        }
+        yield { type: 'done' };
+        return;
+      }
+    }
+    let finalVerdict = null; let finalName = null;
+    const capture = (ev) => {
+      if ((ev.type === 'verdict' || ev.type === 'repair') && ev.verdict?.decision
+        && (ev.verdict.decision !== 'FAIL' || ev.verdict.repair_status === 'passed')) {
+        finalVerdict = ev.verdict; finalName = ev.historyName;
+      }
+      return ev;
+    };
+    try {
+      for await (const ev of this.checkJob(payload, signal)) yield capture(ev);
+    } finally {
+      if (key && finalVerdict) {
+        Persistence.saveCacheEntry(key, { verdict: finalVerdict, historyName: finalName });
+      }
+    }
+  },
+  // Server job: submit, poll events, leave and reconnect by job id.
+  // Falls back to the direct stream when KV jobs are not configured.
+  async *checkJob(payload, signal) {
+    let res;
+    try {
+      res = await fetch('/api/jobs', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload), signal });
+    } catch (err) {
+      if (err && err.name === 'AbortError') throw err;
+      yield { type: 'error', message: 'Could not reach Open UI Agent. Check your connection and try again. Nothing was analysed.' };
+      return;
+    }
+    if (res.status === 503) { yield* this.checkDirect(payload, signal); return; }
+    if (!res.ok) {
+      let detail = ''; try { detail = (await res.json()).error || ''; } catch {}
+      yield { type: 'error', message: detail || ('Check returned ' + res.status + '. Nothing was analysed. Try again.') };
+      return;
+    }
+    const { id } = await res.json();
+    Persistence.saveJob(id);
+    yield* this.pollJob(id, signal);
+  },
+  async *pollJob(id, signal) {
+    let seen = 0;
+    for (;;) {
+      if (signal?.aborted) {
+        fetch('/api/jobs/' + id, { method: 'DELETE' }).catch(() => {});
+        Persistence.saveJob(null);
+        const err = new Error('aborted'); err.name = 'AbortError'; throw err;
+      }
+      let job = null;
+      try {
+        const res = await fetch('/api/jobs/' + id, { signal });
+        if (res.ok) job = await res.json();
+      } catch (err) {
+        if (err && err.name === 'AbortError') throw err;
+      }
+      if (job) {
+        const events = job.events || [];
+        while (seen < events.length) yield events[seen++];
+        if (job.status === 'done' || job.status === 'error' || job.status === 'cancelled') {
+          Persistence.saveJob(null);
+          if (!events.some(ev => ev.type === 'done')) yield { type: 'done' };
+          return;
+        }
+        if (job.status === 'interrupted') {
+          Persistence.saveJob(null);
+          yield { type: 'error', message: job.note || 'Background run was interrupted. Rerun the check.' };
+          yield { type: 'done' };
+          return;
+        }
+      }
+      await new Promise(r => setTimeout(r, 2500));
+    }
+  },
+  async *checkDirect(payload, signal) {
     let res;
     try {
       res = await fetch('/api/chat', { method: 'POST',
@@ -1456,6 +1570,16 @@ function syncSendBtn() {
 $('#input').addEventListener('input', syncSendBtn);
 $('#composer').addEventListener('submit', e => { e.preventDefault(); Controller.sendMessage(); });
 Render.history(Store.state.history);
+// Reconnect to a background job left running when the browser closed.
+{
+  const jobId = Persistence.loadJob();
+  if (jobId) {
+    const run = { id: 'resume', controller: new AbortController(), interrupted: false };
+    Store.set({ current: run });
+    Controller.runStream(Transport.pollJob(jobId, run.controller.signal), null, run)
+      .finally(() => { Store.set({ current: null }); Controller.setBusy(false); });
+  }
+}
 // Queued shared cases retry when the app opens and when connection returns.
 Learning.flushQueue();
 window.addEventListener('online', () => Learning.flushQueue());
