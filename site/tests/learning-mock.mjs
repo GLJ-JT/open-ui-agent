@@ -1,5 +1,7 @@
 // Local mock test, no secrets, no network: node tests/learning-mock.mjs
 import assert from 'node:assert';
+{ const { configureProviderLimits } = await import('../functions/_lib/models.mjs');
+  configureProviderLimits({ paceMs: 0, breakerBaseMs: 1 }); }
 import { runLearning } from '../src/learning.js';
 import { selectRulePacks } from '../functions/_lib/rule-packs.mjs';
 import { EVAL_CASES, scoreEvalAnswer, summariseEval } from '../functions/_lib/eval-cases.mjs';

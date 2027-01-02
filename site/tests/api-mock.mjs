@@ -7,6 +7,12 @@ import {
 } from '../functions/api/feedback.js';
 
 const base = 'https://open-ui-agent.example.workers.dev';
+// Anti-429 limiter: pacing off in mocks (real pace tested below
+// with explicit small values), breaker reset between blocks.
+{
+  const { configureProviderLimits } = await import('../functions/api/chat.js');
+  configureProviderLimits({ paceMs: 0, breakerBaseMs: 1 });
+}
 const req = (path, opts = {}) => new Request(base + path, opts);
 
 // Chat: cross-origin rejected, missing secret is a clean 503.
@@ -399,6 +405,8 @@ console.log('retry label / parallel pocket tests passed');
     'Helium busy (503) after 137s, next model only');
   assert.equal(stageFailureReason({shape:true,elapsedMs:42000},'Hydrogen').detail,
     'Hydrogen reply shape invalid after 42s, next model only');
+  { const { resetProviderLimits } = await import('../functions/api/chat.js');
+    resetProviderLimits(); }
   const details = []; const rf = globalThis.fetch; let seenSignal = 'unset';
   globalThis.fetch = async (url, opts) => { seenSignal = opts?.signal;
     return new Response(JSON.stringify(
@@ -456,7 +464,7 @@ console.log('no artificial time cap tests passed');
   assert.equal(isBusyError({status:503}), true);
   assert.equal(isBusyError({status:429}), true);
   assert.equal(isBusyError({shape:true}), false);
-  assert.ok(POCKET_STAGGER_MS > 0);
+  assert.equal(POCKET_STAGGER_MS, 0, 'slot serialises pockets, no stagger');
   // Inventory stage actually calls Flash-Lite first in Auto.
   const urls = []; const rf = globalThis.fetch;
   globalThis.fetch = async (url) => { urls.push(String(url));
@@ -798,6 +806,9 @@ console.log('rule registry trigger/gate/eval tests passed');
 }
 
 // GLM fallback (2027-01-02): second provider, free Flash only.
+{ const { resetProviderLimits, configureProviderLimits } =
+    await import('../functions/api/chat.js');
+  resetProviderLimits(); configureProviderLimits({ paceMs: 0, breakerBaseMs: 1 }); }
 // Attempted after a busy/quota Gemini chain, never after shape
 // failures, never without OPEN_UI_AGENT_GLM. Picking GLM means GLM only:
 // vision model with an image part, text model without.
@@ -844,8 +855,10 @@ console.log('rule registry trigger/gate/eval tests passed');
       stageKind: 'synthesis', backoffBaseMs: 1,
       validate: (j) => Boolean(j?.decision) });
     assert.equal(st.model, 'glm-4.7-flash');
-    assert.equal(urls.filter((u) => u.includes('generativelanguage')).length, 2,
-      '429 judgement stage jumps Helium -> Flash-Lite, then GLM');
+    assert.equal(urls.filter((u) => u.includes('generativelanguage')).length, 1,
+      '429 trips Gemini breaker, rest of chain skipped, straight to GLM');
+    assert.ok(labels.some((l) => l.includes('cooling down, skipping')),
+      labels.join('|'));
     assert.equal(urls[urls.length - 1], GLM_ENDPOINT);
     assert.equal(glmBody.model, 'glm-4.7-flash');
     assert.equal(glmAuth, 'Bearer zai-test');
@@ -896,4 +909,96 @@ console.log('rule registry trigger/gate/eval tests passed');
     assert.equal(anyCalls, 0);
   } finally { globalThis.fetch = rf; }
   console.log('glm fallback tests passed');
+}
+
+// Anti-429 (2027-01-02): concurrency 1 per provider, pacing,
+// circuit breaker skip, Retry-After, jitter. No provider can be
+// made 429-proof on a free tier; this stops us causing it.
+{
+  const { withProviderSlot, providerCooldownRemainingMs, noteProviderBusy,
+    resetProviderLimits, configureProviderLimits, parseRetryAfterMs,
+    busyBackoffMs } = await import('../functions/api/chat.js');
+  const rf = globalThis.fetch;
+  try {
+    resetProviderLimits(); configureProviderLimits({ paceMs: 60, breakerBaseMs: 30000 });
+    // Concurrency 1 + pacing: three parallel GLM calls serialise,
+    // starts at least paceMs apart, never overlap.
+    let active = 0, maxActive = 0; const starts = [];
+    await Promise.all([1, 2, 3].map(() => withProviderSlot('glm', async () => {
+      starts.push(Date.now()); active++; maxActive = Math.max(maxActive, active);
+      await new Promise((r) => setTimeout(r, 10)); active--;
+    })));
+    assert.equal(maxActive, 1, 'provider concurrency is 1');
+    assert.ok(starts[1] - starts[0] >= 55 && starts[2] - starts[1] >= 55,
+      'starts paced: ' + JSON.stringify(starts));
+    configureProviderLimits({ paceMs: 0, breakerBaseMs: 30000 });
+    // Different providers still run in parallel with each other.
+    let both = 0, bothMax = 0;
+    await Promise.all(['gemini', 'glm'].map((prov) =>
+      withProviderSlot(prov, async () => {
+        both++; bothMax = Math.max(bothMax, both);
+        await new Promise((r) => setTimeout(r, 20)); both--;
+      })));
+    assert.equal(bothMax, 2, 'providers do not block each other');
+    // Retry-After respected, else doubling cooldown.
+    resetProviderLimits(); configureProviderLimits({ paceMs: 0, breakerBaseMs: 30000 });
+    assert.equal(parseRetryAfterMs(new Headers({ 'retry-after': '7' }), ''), 7000);
+    assert.equal(parseRetryAfterMs(new Headers(),
+      '{"error":{"details":[{"retryDelay":"13s"}]}}'), 13000);
+    noteProviderBusy('gemini', { status: 429, retryAfterMs: 5000 });
+    const left = providerCooldownRemainingMs('gemini');
+    assert.ok(left > 4000 && left <= 5000, 'retry-after cooldown ' + left);
+    resetProviderLimits(); configureProviderLimits({ paceMs: 0, breakerBaseMs: 30000 });
+    noteProviderBusy('glm', { status: 429 });
+    assert.ok(providerCooldownRemainingMs('glm') > 25000, 'base cooldown 30s');
+    noteProviderBusy('glm', { status: 503 });
+    assert.ok(providerCooldownRemainingMs('glm') > 55000, 'cooldown doubles');
+    // Jitter only adds, bounded.
+    assert.equal(busyBackoffMs(0, 2000, 0), 2000);
+    assert.ok(busyBackoffMs(0, 2000, 0.25) === 2500);
+    // Breaker skip: Gemini cooling, Auto stage goes straight to
+    // GLM with zero Gemini fetches.
+    resetProviderLimits(); configureProviderLimits({ paceMs: 0 });
+    noteProviderBusy('gemini', { status: 429, retryAfterMs: 60000 });
+    const urls = []; const labels = [];
+    globalThis.fetch = async (url) => {
+      urls.push(String(url));
+      return new Response(JSON.stringify({ choices: [{ message: {
+        content: '{"decision":"PASS"}' } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    const st = await callStage({ apiKey: 'test', glmKey: 'zai-test',
+      parts: [{ text: 'x' }], system: 's',
+      status: (stage, label) => labels.push(label),
+      label: 'Synthesising verdict', stageKind: 'synthesis',
+      backoffBaseMs: 1, validate: (j) => Boolean(j?.decision) });
+    assert.equal(st.model, 'glm-4.7-flash');
+    assert.ok(urls.every((u) => u.includes('api.z.ai')),
+      'cooling Gemini never fetched: ' + urls.join(','));
+    assert.ok(labels.some((l) => l.includes('cooling down, skipping')),
+      labels.join('|'));
+    // Serial pockets on GLM: inventory+brief style parallel
+    // callStage(GLM) never overlap at the provider.
+    resetProviderLimits(); configureProviderLimits({ paceMs: 0 });
+    let glmActive = 0, glmMax = 0;
+    globalThis.fetch = async () => {
+      glmActive++; glmMax = Math.max(glmMax, glmActive);
+      await new Promise((r) => setTimeout(r, 15)); glmActive--;
+      return new Response(JSON.stringify({ choices: [{ message: {
+        content: '{"decision":"PASS"}' } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    await Promise.all([0, 1].map(() => callStage({ apiKey: 'test',
+      glmKey: 'zai-test', parts: [{ text: 'x' }], system: 's',
+      status: () => {}, label: 'Reading sections', preferModel: 'glm',
+      stageKind: 'inventory', backoffBaseMs: 1,
+      validate: (j) => Boolean(j?.decision) })));
+    assert.equal(glmMax, 1, 'GLM pockets serial, no concurrent 429');
+  } finally {
+    globalThis.fetch = rf;
+    const { resetProviderLimits: reset, configureProviderLimits: cfg } =
+      await import('../functions/api/chat.js');
+    reset(); cfg({ paceMs: 0, breakerBaseMs: 1 });
+  }
+  console.log('anti-429 limiter tests passed');
 }

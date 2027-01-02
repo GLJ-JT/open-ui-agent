@@ -85,18 +85,113 @@ export function stageModelOrder(stageKind, preferModel, startModel = null) {
 // before trying the next model. No cap on the model attempt itself;
 // this only spaces attempts out. Shape/parse errors never wait.
 export const BUSY_BACKOFF_BASE_MS = 2000;
-export function busyBackoffMs(switchIndex, baseMs = BUSY_BACKOFF_BASE_MS) {
-  return Math.min(16000, baseMs * 2 ** Math.max(0, switchIndex));
+export function busyBackoffMs(switchIndex, baseMs = BUSY_BACKOFF_BASE_MS, jitter = 0) {
+  const wait = Math.min(16000, baseMs * 2 ** Math.max(0, switchIndex));
+  // Jitter spreads retries so parallel pockets/users do not retry in
+  // the same instant and re-trigger 429 together. jitter is a
+  // fraction (0..1) of the wait added on top; tests pass 0/default.
+  return Math.round(wait + wait * Math.max(0, Math.min(1, jitter)));
 }
+export const jitterFraction = () => Math.random() * 0.25;
 export function isBusyError(err) {
   const code = Number(err?.status) || 0;
   return code === 429 || code === 503;
 }
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Pocket stagger: inventory starts first, blind brief starts a beat
-// later so both pockets do not hit the same free quota in the same
-// instant. They still overlap; wall time stays the slower pocket.
-export const POCKET_STAGGER_MS = 1500;
+// Pocket stagger retired: the provider slot below serialises
+// pockets on the same provider, so a stagger only adds dead time.
+export const POCKET_STAGGER_MS = 0;
+
+// Anti-429 provider limiter (2027-01-02). Free tiers 429 on
+// concurrency and burst rate, not just daily quota: GLM free is
+// roughly 1 request/second with a tiny concurrency cap, Gemini free
+// RPM is low per model. So every provider call goes through one
+// slot: concurrency 1 per provider (pockets run serially on the
+// same provider, GLM included), starts paced at least
+// PROVIDER_PACE_MS apart, and a 429/503 opens a circuit breaker:
+// that provider is skipped (other provider tried) until cooldown
+// ends. Cooldown respects Retry-After when sent, else doubles
+// 30s -> 5min per consecutive busy reply. State is per Worker
+// isolate (best effort, same as the IP rate bucket); result and
+// stage caches in KV are the cross-isolate call reducer.
+export const PROVIDER_PACE_MS = 1200;
+export const BREAKER_BASE_MS = 30_000;
+export const BREAKER_MAX_MS = 300_000;
+const providerState = new Map();
+let paceMsOverride = null;
+let breakerBaseOverride = null;
+export function configureProviderLimits({ paceMs = null, breakerBaseMs = null } = {}) {
+  paceMsOverride = paceMs;
+  breakerBaseOverride = breakerBaseMs;
+}
+function stateFor(provider) {
+  if (!providerState.has(provider)) {
+    providerState.set(provider, { tail: Promise.resolve(), lastStart: 0,
+      cooldownUntil: 0, busyStreak: 0 });
+  }
+  return providerState.get(provider);
+}
+export function providerCooldownRemainingMs(provider, now = Date.now()) {
+  return Math.max(0, stateFor(provider).cooldownUntil - now);
+}
+export function noteProviderBusy(provider, err, now = Date.now()) {
+  const st = stateFor(provider);
+  st.busyStreak++;
+  const retryAfter = Number(err?.retryAfterMs);
+  const cooldown = Number.isFinite(retryAfter) && retryAfter > 0
+    ? Math.min(BREAKER_MAX_MS, retryAfter)
+    : Math.min(BREAKER_MAX_MS, (breakerBaseOverride ?? BREAKER_BASE_MS) * 2 ** (st.busyStreak - 1));
+  st.cooldownUntil = Math.max(st.cooldownUntil, now + cooldown);
+  return cooldown;
+}
+export function noteProviderOk(provider) {
+  const st = stateFor(provider);
+  st.busyStreak = 0;
+  st.cooldownUntil = 0;
+}
+export function resetProviderLimits() {
+  // State only; pacing/breaker config stays until reconfigured.
+  providerState.clear();
+}
+// Run fn holding the provider's single slot, paced from the last
+// start. Busy replies trip the breaker here so every caller
+// (stages, repair, learning cron) gets it without extra wiring.
+export function withProviderSlot(provider, fn) {
+  const st = stateFor(provider);
+  const run = st.tail.then(async () => {
+    const pace = paceMsOverride ?? PROVIDER_PACE_MS;
+    const wait = st.lastStart + pace - Date.now();
+    if (wait > 0) await sleep(wait);
+    st.lastStart = Date.now();
+    try {
+      const out = await fn();
+      noteProviderOk(provider);
+      return out;
+    } catch (err) {
+      if (isBusyError(err)) noteProviderBusy(provider, err);
+      throw err;
+    }
+  });
+  // Queue survives failures; next caller still waits its turn.
+  st.tail = run.catch(() => {});
+  return run;
+}
+export function providerForModel(model) {
+  return model === GLM_PICK ? 'glm' : 'gemini';
+}
+// Retry-After: seconds, HTTP date, or Gemini retryDelay in the body.
+export function parseRetryAfterMs(headers, raw, now = Date.now()) {
+  const header = headers?.get?.('retry-after');
+  if (header) {
+    const secs = Number(header);
+    if (Number.isFinite(secs) && secs >= 0) return secs * 1000;
+    const when = Date.parse(header);
+    if (Number.isFinite(when)) return Math.max(0, when - now);
+  }
+  const m = String(raw || '').match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/);
+  if (m) return Math.round(Number(m[1]) * 1000);
+  return null;
+}
 // Why a model attempt failed, in plain words for the thinking line.
 // Busy, timeout, shape and parse are different problems with different
 // owners (Google capacity vs our budget vs our schema vs model output),
@@ -124,7 +219,10 @@ export function stageFailureReason(err, prevModelLabel) {
 // generateContent, not Interactions: image input over Interactions hung
 // past 280s in live testing; inlineData here is the route the local
 // image-referee already proves. responseMimeType forces JSON verdicts.
-export async function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
+export function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
+  return withProviderSlot('gemini', () => callGeminiRaw(apiKey, model, parts, systemInstruction, maxOutputTokens));
+}
+async function callGeminiRaw(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
   const startedAt = Date.now();
   let response;
   try {
@@ -146,7 +244,7 @@ export async function callGemini(apiKey, model, parts, systemInstruction, maxOut
     throw { status: 504, elapsedMs: Date.now() - startedAt, raw: String(err?.name || err) };
   }
   const raw = await response.text();
-  if (!response.ok) throw { status: response.status, elapsedMs: Date.now() - startedAt, raw: raw.slice(0, 400) };
+  if (!response.ok) throw { status: response.status, elapsedMs: Date.now() - startedAt, raw: raw.slice(0, 400), retryAfterMs: parseRetryAfterMs(response.headers, raw) };
   let data;
   try {
     data = JSON.parse(raw);
@@ -164,7 +262,10 @@ export async function callGemini(apiKey, model, parts, systemInstruction, maxOut
 export function glmModelForParts(parts) {
   return (parts || []).some((p) => p?.inlineData) ? GLM_VISION_MODEL : GLM_TEXT_MODEL;
 }
-export async function callGlm(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
+export function callGlm(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
+  return withProviderSlot('glm', () => callGlmRaw(glmKey, model, parts, systemInstruction, maxOutputTokens));
+}
+async function callGlmRaw(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
   const startedAt = Date.now();
   const content = (parts || []).map((part) => part?.inlineData
     ? { type: 'image_url',
@@ -192,7 +293,7 @@ export async function callGlm(glmKey, model, parts, systemInstruction, maxOutput
     throw { status: 504, elapsedMs: Date.now() - startedAt, raw: String(err?.name || err) };
   }
   const raw = await response.text();
-  if (!response.ok) throw { status: response.status, elapsedMs: Date.now() - startedAt, raw: raw.slice(0, 400) };
+  if (!response.ok) throw { status: response.status, elapsedMs: Date.now() - startedAt, raw: raw.slice(0, 400), retryAfterMs: parseRetryAfterMs(response.headers, raw) };
   let data;
   try {
     data = JSON.parse(raw);

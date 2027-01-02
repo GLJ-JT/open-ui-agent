@@ -20,7 +20,8 @@
 import {
   FREE_THINKING_MODELS, FREE_MODEL_LABEL, clusterCodes,
 } from '../functions/_lib/learning.mjs';
-import { GLM_ENDPOINT, GLM_TEXT_MODEL } from '../functions/_lib/models.mjs';
+import { GLM_ENDPOINT, GLM_TEXT_MODEL, withProviderSlot,
+  providerCooldownRemainingMs, parseRetryAfterMs, noteProviderBusy } from '../functions/_lib/models.mjs';
 import { EVAL_CASES, scoreEvalAnswer, summariseEval } from '../functions/_lib/eval-cases.mjs';
 import { shouldReflect, reflectionPrompt, parseReflection, evalPrompt } from '../functions/_lib/reflection.mjs';
 
@@ -31,9 +32,13 @@ async function callGemini(env, prompt, fetchImpl) {
   if (!apiKey && !glmKey) throw new Error('OPEN_UI_AGENT secret not set on worker');
   let lastErr = null;
   let geminiBusyOnly = Boolean(apiKey);
-  for (const model of apiKey ? FREE_THINKING_MODELS : []) {
+  // Anti-429: same provider slot/pacing/breaker as chat stages.
+  // Gemini cooling down and GLM configured: skip straight to GLM.
+  const geminiCooling = providerCooldownRemainingMs('gemini') > 0;
+  for (const model of apiKey && !(geminiCooling && glmKey)
+    ? FREE_THINKING_MODELS : []) {
     try {
-      const res = await fetchImpl(
+      const res = await withProviderSlot('gemini', () => fetchImpl(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
         {
           method: 'POST',
@@ -42,9 +47,9 @@ async function callGemini(env, prompt, fetchImpl) {
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 1024 },
           }),
-        });
+        }));
       const raw = await res.text();
-      if (!res.ok) throw { status: res.status, raw: raw.slice(0, 200) };
+      if (!res.ok) throw { status: res.status, raw: raw.slice(0, 200), retryAfterMs: parseRetryAfterMs(res.headers, raw) };
       const data = JSON.parse(raw);
       const text = (data?.candidates?.[0]?.content?.parts || [])
         .map((p) => p.text || '').join('').trim();
@@ -52,6 +57,10 @@ async function callGemini(env, prompt, fetchImpl) {
       throw { status: 502, raw: 'empty model answer' };
     } catch (err) {
       lastErr = err;
+      // Busy throw happens after the slot returns here, so trip
+      // the breaker explicitly; next models skip to GLM below.
+      if ([429, 503].includes(err?.status)) noteProviderBusy('gemini', err);
+      if (glmKey && providerCooldownRemainingMs('gemini') > 0) break;
       if (![429, 503].includes(err?.status)) geminiBusyOnly = false;
       const auth = [400, 401, 403].includes(err?.status)
         && /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw || ''));
@@ -61,7 +70,8 @@ async function callGemini(env, prompt, fetchImpl) {
   // GLM tail: second provider, free text Flash, only after a
   // busy/quota Gemini chain (or alone when no Gemini key is set).
   if (glmKey && (geminiBusyOnly || !apiKey)) {
-    const res = await fetchImpl(GLM_ENDPOINT, {
+    const res = await withProviderSlot('glm', async () => {
+      const r = await fetchImpl(GLM_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${glmKey}` },
       body: JSON.stringify({
@@ -69,10 +79,16 @@ async function callGemini(env, prompt, fetchImpl) {
         messages: [{ role: 'user', content: prompt }],
         max_tokens: 1024,
         thinking: { type: 'disabled' },
-      }),
+        }),
+      });
+      const raw0 = await r.text();
+      if (!r.ok) throw { status: r.status, raw: raw0.slice(0, 200),
+        retryAfterMs: parseRetryAfterMs(r.headers, raw0) };
+      return { text: async () => raw0 };
+    }).catch((err) => {
+      throw new Error(`All free models busy or failed: GLM ${err?.status || err}`);
     });
     const raw = await res.text();
-    if (!res.ok) throw new Error(`All free models busy or failed: GLM ${res.status}`);
     const data = JSON.parse(raw);
     const text = String(data?.choices?.[0]?.message?.content || '').trim();
     if (text) return { text, model: 'GLM' };
