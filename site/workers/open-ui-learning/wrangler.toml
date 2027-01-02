@@ -3,7 +3,7 @@
 # binding in ../../wrangler.toml, same namespace ID both places.
 # Deploy only after Joe sets secrets:
 #   cd workers/open-ui-learning
-#   npx wrangler secret put JoeGPT             # same Gemini key as Pages
+#   npx wrangler secret put open-ui-agent             # same Gemini key as Pages
 #   npx wrangler secret put LEARNING_ADMIN_KEY # long password Joe chooses
 #   npx wrangler deploy
 # Secrets are entered in the terminal or dashboard, never committed here.

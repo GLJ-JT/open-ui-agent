@@ -34,10 +34,10 @@ only portfolio dependency left. Self-host the two woff2 files under
 ## Joe steps, once
 
 1. Create the Pages project. Either:
-   - Git route, recommended: Cloudflare dashboard, Workers & Pages, Create, Pages, Connect
-     to Git, pick `GLJ-JT/open-ui-agent`, project name
-     `open-ui-agent`, build command empty, build output
-     directory `public`, root directory `site`.
+   - Git route, recommended: put this folder in its own GitHub repo,
+     Cloudflare dashboard, Workers & Pages, Create, Pages, Connect
+     to Git, pick the repo, project name `open-ui-agent`, build
+     command empty, build output directory `public`, root `/`.
    - Direct upload route: Workers & Pages, Create, Pages, Upload
      assets, project name `open-ui-agent`. Dashboard drag and drop
      does not reliably include the `functions/` folder, so prefer
@@ -45,7 +45,7 @@ only portfolio dependency left. Self-host the two woff2 files under
      `npx wrangler pages deploy public --project-name open-ui-agent`
      Wrangler picks up `functions/` beside `public/` automatically.
 2. Set secrets on the new project, Production and Preview:
-   Settings, Variables and Secrets, add `JoeGPT` (Gemini API key)
+   Settings, Variables and Secrets, add `open-ui-agent` (Gemini API key)
    and `LEARNING_ADMIN_KEY` (long password Joe chooses).
    Never send either value to Muse, never commit them.
 3. Bind KV. Namespace `open-ui-agent-episodes` already exists.
@@ -59,7 +59,7 @@ only portfolio dependency left. Self-host the two woff2 files under
    the ID must land in the file for Git deploys.
 4. Deploy the cron worker after KV ID and secrets exist:
    `cd workers/open-ui-learning`,
-   `npx wrangler secret put JoeGPT`,
+   `npx wrangler secret put open-ui-agent`,
    `npx wrangler secret put LEARNING_ADMIN_KEY`,
    `npx wrangler deploy`.
    Or authorise Muse through browser takeover so Joe signs in

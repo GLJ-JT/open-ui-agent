@@ -10,7 +10,7 @@
 // never promotes a rule and never touches lessons:promoted.
 //
 // Secrets (wrangler secret put, never in repo):
-//   JoeGPT             Gemini API key, same key as the Pages secret
+//   open-ui-agent             Gemini API key, same key as the Pages secret
 //   LEARNING_ADMIN_KEY only needed for the manual HTTP trigger below
 // Paid Gemini is blocked forever; FREE_THINKING_MODELS is the allowlist.
 
@@ -23,8 +23,8 @@ import { shouldReflect, reflectionPrompt, parseReflection, evalPrompt } from '..
 const MODEL_TIMEOUT_MS = 45_000;
 
 async function callGemini(env, prompt, fetchImpl) {
-  const apiKey = String(env.JoeGPT || env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) throw new Error('JoeGPT secret not set on learning worker');
+  const apiKey = String(env['open-ui-agent'] || env.GEMINI_API_KEY || '').trim();
+  if (!apiKey) throw new Error('open-ui-agent secret not set on learning worker');
   let lastErr = null;
   for (const model of FREE_THINKING_MODELS) {
     try {

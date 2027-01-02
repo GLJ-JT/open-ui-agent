@@ -6,10 +6,10 @@
 # Dashboard build settings if connecting a Git repo:
 #   Build command:          (leave empty, no build step)
 #   Build output directory: public
-#   Root directory:         site
+#   Root directory:         /
 #
 # Secrets, dashboard only, Production + Preview, names only here:
-#   JoeGPT              Gemini API key (free models only, paid blocked)
+#   open-ui-agent              Gemini API key (free models only, paid blocked)
 #   LEARNING_ADMIN_KEY  long password Joe chooses, never committed
 name = "open-ui-agent"
 pages_build_output_dir = "public"

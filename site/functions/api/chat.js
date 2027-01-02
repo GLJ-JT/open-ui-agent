@@ -10,7 +10,7 @@
 // Free Gemini models only (Joe blocked all paid Gemini activity forever,
 // 2026-12-31): best free model first for all thinking, Helium, then
 // Hydrogen, Flash, Flash-Lite only on busy, error or timeout. Key is the
-// JoeGPT Pages secret on this isolated project, server-side only, never sent to browser.
+// open-ui-agent Pages secret on this isolated project, server-side only, never sent to browser.
 //
 // Learning loop: shared feedback episodes live in KV (feedback.js).
 // Only human-promoted lessons enter the prompt below, versioned in
@@ -621,7 +621,7 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  const apiKey = String(env.JoeGPT || env.GEMINI_API_KEY || '').trim();
+  const apiKey = String(env['open-ui-agent'] || env.GEMINI_API_KEY || '').trim();
   if (!apiKey) {
     return jsonError(503, 'Open UI Agent is not configured yet. Please try again later.');
   }
