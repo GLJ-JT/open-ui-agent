@@ -1074,19 +1074,31 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appCss.includes('.keepfix{display:grid;grid-template-columns:1fr;gap:16px}'), 'fix/keep single column, no gaze split');
   assert.ok(appJs.indexOf('class="focal"') < appJs.indexOf('this.proof(v.proof)'), 'proof supports focal before why');
   assert.ok(appJs.includes('hasFixList'), 'duplicate evidence suppressed when fix list present');
-  assert.ok(appCss.includes('.verdictrow{display:flex'), 'scope demoted to verdict row');
+  assert.ok(!appCss.includes('.verdictrow'), 'no small meta row above focal');
+  assert.ok(appJs.includes('<span class="verdictword ${cls}">${v.decision}.</span>'), 'decision word plain inside focal sentence');
+  assert.ok(appJs.indexOf('${extra}${v.scope_note') > appJs.indexOf('class="focal"'), 'scope note demoted after action');
   assert.ok(!/\.dsec\{[^}]*background:#f2f2f5/.test(appCss), 'no grey wall cards');
   // Verdict text alignment/size vs Joe standard (rules 5, 6, 22, 25):
   // desktop meta13/body16, mobile body17/24 meta16/500/22, weights
-  // 500 button 600 title/label/number (no 700), evidence icon column
-  // 24 + fixed 8 gap = text column 32 shared with Keep/Fix dots,
+  // 500 button 600 title/label/number (no 700), plain evidence and
+  // Fix/Keep lists with no numbered circles or dot bullets,
   // spacing multiples of 4, mobile full-width primary 56/r20/17-500.
-  assert.ok(appCss.includes('.verdict{font-size:13px;line-height:20px;font-weight:600'), 'verdict label 13/600 desktop');
+  assert.ok(appCss.includes('.verdictword{font-weight:600}'), 'decision word inherits focal size, no tiny eyebrow');
   assert.ok(appCss.includes('.scopenote{font-size:16px;line-height:22px;font-weight:500}'), 'mobile meta 16/500/22');
   assert.ok(appCss.includes('.body{font-size:17px;line-height:24px}'), 'mobile body 17/24');
-  assert.ok(appCss.includes('grid-template-columns:24px 1fr;column-gap:8px'), 'evidence icon column + 8 gap');
-  assert.ok(appCss.includes('.dsec li{padding-left:32px'), 'keep/fix text column aligns evidence at 32');
-  assert.ok(appCss.includes('.primary{flex:1 1 100%;height:56px;border-radius:20px;font-size:17px;font-weight:500}'), 'mobile primary 56/r20/17-500');
-  assert.ok(!/\.(verdict|focal|proof b|dsec h3)\{[^}]*font-weight:700/.test(appCss), 'no 700 in verdict type');
+  assert.ok(appCss.includes('.evrow{color:#111113;font-size:16px;line-height:24px}'), 'evidence plain list, no numbered circle');
+  assert.ok(appCss.includes('.dsec li{padding-left:0}'), 'fix/keep plain list under clear headings');
+  assert.ok(!appCss.includes('.dsec li::before'), 'no ambiguous dot bullets');
+  assert.ok(!appJs.includes('<div class="evrow"><b>${i + 1}</b>'), 'no numbered evidence circles');
+  assert.ok(appJs.includes('>Contrast</button>') && appJs.includes('>Tap target</button>'), 'sample evidence pins labelled in words');
+  assert.ok(appCss.includes('.primary{flex:1 1 100%;height:56px;border-radius:20px;font-size:17px;font-weight:500}'), 'mobile primary full width 56/r20/17-500');
+  // Desktop action buttons equal width: one grid, every column 1fr,
+  // primary no longer stretches while ghosts shrink to label width.
+  assert.ok(appCss.includes('.actions{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px;margin-top:20px}'), 'desktop actions equal-width grid');
+  assert.ok(appCss.includes('.actions>*{width:100%;min-width:0;white-space:nowrap}'), 'action buttons fill equal columns');
+  assert.ok(!appCss.includes('.primary{flex:1;min-width:160px'), 'primary does not stretch past ghosts');
+  assert.ok(appCss.includes('.actions .ghost{flex:1 1 0}'), 'mobile ghosts equal width under full-width primary');
+  assert.ok(!appCss.includes('margin-left:-12px'), 'no off-grid ghost indent');
+  assert.ok(!/\.(verdictword|focal|proof b|dsec h3)\{[^}]*font-weight:700/.test(appCss), 'no 700 in verdict type');
   console.log('verdict format validation tests passed');
 }

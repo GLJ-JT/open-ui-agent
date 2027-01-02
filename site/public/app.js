@@ -757,10 +757,10 @@ const Render = {
     let extra = '';
     if (v.decision === 'FAIL' && v.sample) extra = `
       <div class="evidence"><div class="shot">Total today <b>£24</b><div class="pay2">Pay £24</div>
-      <button class="pin" style="right:18px;bottom:22px" aria-label="Evidence 1, contrast">1</button>
-      <button class="pin" style="left:18px;bottom:22px" aria-label="Evidence 2, tap target">2</button></div>
-      <div class="evrow"><b>1</b><span>Grey text on a grey button at the payment moment.</span></div>
-      <div class="evrow"><b>2</b><span>32px tall, small for one thumb next to the total.</span></div></div>
+      <button class="pin" style="right:18px;bottom:22px" aria-label="Evidence: contrast">Contrast</button>
+      <button class="pin" style="left:18px;bottom:22px" aria-label="Evidence: tap target">Tap target</button></div>
+      <div class="evrow"><b>Contrast.</b> <span>Grey text on a grey button at the payment moment.</span></div>
+      <div class="evrow"><b>Tap target.</b> <span>32px tall, small for one thumb next to the total.</span></div></div>
       <p class="body">Fix: ${esc(v.fix_text)}</p>
       ${this.fixBlock(v, beforeImg)}
       <div class="actions"><button class="primary" data-action="approve">Approve repair</button>
@@ -769,26 +769,26 @@ const Render = {
       <button class="ghost" data-action="escalate">Escalate</button></div>
 `;
     if (v.decision === 'FAIL' && !v.sample && v.repair_status === 'building') extra = `
-      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
-        `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
+      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map(e =>
+        `<div class="evrow">${esc(e)}</div>`).join('')}</div>` : ''}
       ${!hasFixList && v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
-      <div class="evidence repairpending"><div class="evrow"><b>…</b><span><b>Building repair.</b> <span data-repair-elapsed>Same layout and content, only the failing parts change.</span></span></div></div>
+      <div class="evidence repairpending"><div class="evrow"><span><b>Building repair.</b> <span data-repair-elapsed>Same layout and content, only the failing parts change.</span></span></div></div>
       <div class="actions"><button class="ghost" data-action="reject">Reject</button></div>`;
     if (v.decision === 'FAIL' && !v.sample && (v.repair_status === 'failed' || v.repair_status === 'timeout')) extra = `
-      <div class="evidence"><div class="evrow"><b>!</b><span>${v.repair_status === 'timeout'
+      <div class="evidence"><div class="evrow"><span>${v.repair_status === 'timeout'
         ? '<b>Repair timed out upstream.</b> Gemini did not return a repair, so no repair is shown. The critique above stands.'
         : '<b>Repair failed its own check.</b> The rebuilt screen still had unreadable text, so no repair is shown for approval.'}</span></div>
-      ${(v.repair_failures || []).map(f => `<div class="evrow"><b>·</b><span>${esc(f)}</span></div>`).join('')}</div>
+      ${(v.repair_failures || []).map(f => `<div class="evrow">${esc(f)}</div>`).join('')}</div>
       <div class="critiquebody" hidden>
-      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
-        `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
+      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map(e =>
+        `<div class="evrow">${esc(e)}</div>`).join('')}</div>` : ''}
       ${v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}</div>
       <div class="actions"><button class="primary" data-action="retry-repair">Try repair again</button>
       <button class="ghost" data-action="view-critique">View critique</button>
       <button class="ghost" data-action="wireframe">Simplified wireframe</button></div>`;
     if (v.decision === 'FAIL' && !v.sample && !['failed','timeout','building'].includes(v.repair_status)) extra = `
-      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
-        `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
+      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map(e =>
+        `<div class="evrow">${esc(e)}</div>`).join('')}</div>` : ''}
       ${!hasFixList && v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
       ${v.fix_html ? this.fixBlock(v, beforeImg) : ''}
       <div class="actions">${v.fix_html ? '<button class="primary" data-action="approve-live">Approve repair</button>' : ''}
@@ -802,12 +802,13 @@ const Render = {
       <div class="actions"><button class="primary" data-action="send-reviewer">Send to a human reviewer</button>
       <button class="ghost" data-action="reject">Reject verdict</button></div>`;
     const dissect=this.dissection(v); const details=this._dissectionDetails||''; this._dissectionDetails='';
-    // One read sequence, one focal point: decision + demoted scope on
-    // one row, focal verdict, proof numbers supporting it, one why,
+    // One read sequence, one focal point: decision word plain inside
+    // the focal sentence, proof numbers supporting it, one why,
     // Fix then Keep in a single column, preview, one primary action,
-    // collapsed details last. Nothing administrative interrupts focal.
-    const el = this.agent(`<div class="verdictrow"><div class="verdict ${cls}">${v.decision}</div>${v.scope_note ? `<p class="scopenote">${esc(v.scope_note)}</p>` : ''}</div><div class="focal">${esc(v.focal)}</div>${(v.proof && v.proof.length) ? this.proof(v.proof) : ''}
-      <p class="body why">${esc(v.reasoning)}</p>${dissect}${extra}${details}`, replaceEl);
+    // scope note demoted after the action, collapsed details last.
+    // No small meta text sits above the focal.
+    const el = this.agent(`<div class="focal"><span class="verdictword ${cls}">${v.decision}.</span> ${esc(v.focal)}</div>${(v.proof && v.proof.length) ? this.proof(v.proof) : ''}
+      <p class="body why">${esc(v.reasoning)}</p>${dissect}${extra}${v.scope_note ? `<p class="scopenote">${esc(v.scope_note)}</p>` : ''}${details}`, replaceEl);
     this.lastVerdictEl = el;
     return el;
   }
@@ -1092,12 +1093,13 @@ Bus.on('view-critique', a => {
 });
 Bus.on('wireframe', () => {
   const v = Render.lastVerdict || {};
+  const hasFixList = !!(v.dissection && (v.dissection.fix || []).length && v.decision !== 'PASS');
   Render.user('Simplified wireframe');
   Render.agent(`<div class="focal">Simplified wireframe. This is not a repair.</div>
     <p class="body">${esc(v.focal || '')}</p>
     ${(v.proof && v.proof.length) ? Render.proof(v.proof) : ''}
-    ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
-      `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
+    ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map(e =>
+      `<div class="evrow">${esc(e)}</div>`).join('')}</div>` : ''}
     <div class="actions"><button class="primary" data-action="retry-repair">Try repair again</button></div>`);
 });
 Bus.on('reject', () => Controller.reject());
@@ -1213,7 +1215,7 @@ Bus.on('show-lessons', async () => {
     const mine = local[code] || 0;
     const shared = sharedCounts ? (sharedCounts[code] || 0) : null;
     if (!mine && !shared) return '';
-    return `<div class="evrow"><b>${mine + (shared || 0)}</b><span>${label}${shared !== null ? `, ${shared} shared` : ''}${mine ? `, ${mine} on this device` : ''}</span></div>`;
+    return `<div class="evrow"><b>${mine + (shared || 0)}×</b> <span>${label}${shared !== null ? `, ${shared} shared` : ''}${mine ? `, ${mine} on this device` : ''}</span></div>`;
   }).join('');
   const candidates = summary && summary.candidate_lessons ? summary.candidate_lessons : [];
   const promoted = summary && summary.promoted_lessons ? summary.promoted_lessons : [];
@@ -1223,12 +1225,12 @@ Bus.on('show-lessons', async () => {
       : 'Shared storage is not switched on yet. Lessons count on this device, and shared cases queue here until storage is live.'}</p>
     ${rows ? `<div class="evidence">${rows}</div>` : '<p class="body">No lessons yet. Reject a verdict and pick what was wrong.</p>'}
     ${candidates.length ? `<p class="body"><b>Candidate lessons</b></p><div class="evidence">${candidates.map(c =>
-      `<div class="evrow"><b>${c.count}</b><span>${esc(c.label)}${c.severe ? ', severe' : ''}. ${esc(c.suggested_change)}</span></div>`).join('')}</div>` : ''}
+      `<div class="evrow"><b>${c.count}×</b> <span>${esc(c.label)}${c.severe ? ', severe' : ''}. ${esc(c.suggested_change)}</span></div>`).join('')}</div>` : ''}
     ${promoted.length ? `<p class="body"><b>Promoted into the prompt</b></p><div class="evidence">${promoted.map(p =>
-      `<div class="evrow"><b>✓</b><span>${esc(p.lesson_text)}</span></div>`).join('')}</div>` : ''}
+      `<div class="evrow">${esc(p.lesson_text)}</div>`).join('')}</div>` : ''}
     ${queued ? `<p class="body">${queued} shared case${queued === 1 ? '' : 's'} queued on this device, will send when storage is live.</p>` : ''}
     ${sharedMine.length ? `<p class="body"><b>Your shared cases</b></p><div class="evidence">${sharedMine.map(s =>
-      `<div class="evrow"><b>·</b><span>${esc(s.id)} ${(s.codes || []).map(esc).join(', ')}</span><button class="ghost" data-action="delete-shared" data-id="${esc(s.id)}">Delete</button></div>`).join('')}</div>` : ''}
+      `<div class="evrow evrowaction"><span>${esc(s.id)} ${(s.codes || []).map(esc).join(', ')}</span><button class="ghost" data-action="delete-shared" data-id="${esc(s.id)}">Delete</button></div>`).join('')}</div>` : ''}
     <div class="actions"><button class="primary" data-action="export-lessons">Export JSON</button>
     <button class="ghost" data-action="close-lessons">Close</button></div>`;
 });
