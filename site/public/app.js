@@ -627,7 +627,8 @@ const Render = {
   scroll() { this.thread.scrollTop = this.thread.scrollHeight; },
   history(records) {
     $('#history').innerHTML = records.length
-      ? records.slice(0, 20).map((h, i) => `<button type="button" class="histrow" data-action="open-history-item" data-index="${i}"><span>${esc(h.name)}</span><b>${esc(h.decision)}</b></button>`).join('')
+      ? records.slice(0, 20).map((h, i) => `<button type="button" class="histrow" data-action="open-history-item" data-index="${i}"><span>${esc(h.name)}</span><b>${esc(h.decision === 'RUNNING' ? 'Checking' : h.decision)}</b></button>`).join('')
+      : '<p class="histempty">No checks yet</p>'
       : '<div class="histrow"><span>No checks yet</span></div>';
   },
   attachments(list) {
@@ -938,6 +939,15 @@ const Controller = {
     $('#input').placeholder = busy ? 'Queue a follow-up...' : 'Ask about this UI';
     syncSendBtn();
   },
+  recordHistory(run, patch) {
+    // Every sent check is saved at once, then updated in place.
+    // Verdict-only saving lost direct, failed and left-early checks.
+    const id = run?.historyId || run?.jobId || null;
+    const base = { id, name: userDisplayName(run?.user), decision: 'RUNNING', at: Date.now(), jobId: run?.jobId || null, user: run?.user || null };
+    const rest = Store.state.history.filter(h => !(id && (h.id === id || h.jobId === id)) && !(run?.jobId && h.jobId === run.jobId));
+    const history = [{ ...base, ...patch }, ...rest].slice(0, 20);
+    Store.set({ history }); Persistence.save(history); Render.history(history);
+  },
   async runStream(stream, beforeImg, run, opts = {}) {
     this.setBusy(true);
     const t = Render.thinkingStart();
@@ -951,9 +961,7 @@ const Controller = {
         if (run && run.controller.signal.aborted) break;
         if (ev.type === 'job') {
           if (run) run.jobId = ev.id;
-          const rest = Store.state.history.filter(h => h.decision !== 'RUNNING');
-          const history = [{ name: ev.name || userDisplayName(run?.user), decision: 'RUNNING', at: Date.now(), jobId: ev.id, user: ev.user || run?.user || null }, ...rest];
-          Store.set({ history }); Persistence.save(history); Render.history(history);
+          if (run) { run.jobId = ev.id; if (ev.user) run.user = ev.user; this.recordHistory(run, { name: ev.name || userDisplayName(run.user), decision: 'RUNNING', jobId: ev.id }); }
         }
         if (ev.type === 'status') {
           const detail = ev.detail || '';
@@ -972,8 +980,7 @@ const Controller = {
           Render.interim(ev.interim || {});
         }
         if (ev.type === 'error') {
-          if (run && run.jobId) { const history = Store.state.history.filter(h => h.jobId !== run.jobId);
-            Store.set({ history }); Persistence.save(history); Render.history(history); }
+          if (run && run.historyId) this.recordHistory(run, { decision: 'FAILED' });
           await Render.thinkingDone(t);
           Render.agent(`<div class="focal">Check did not run.</div><p class="body">${esc(ev.message)}</p>`,
             Render.interimEl || null);
@@ -984,8 +991,7 @@ const Controller = {
           // repair then updates the same card when it lands.
           Render.verdict(ev.verdict, beforeImg, Render.interimEl || null);
           Render.interimEl = null;
-          const history = [{ name: userDisplayName(run?.user, ev.historyName), decision: ev.verdict.decision, at: Date.now(), user: run?.user || null, verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
-          Store.set({ history }); Persistence.save(history); Render.history(history);
+          if (run) this.recordHistory(run, { name: userDisplayName(run.user, ev.historyName), decision: ev.verdict.decision, verdict: slimVerdict(ev.verdict) });
         }
         if (ev.type === 'repair') {
           Render.verdict(ev.verdict, beforeImg, Render.lastVerdictEl);
@@ -995,11 +1001,11 @@ const Controller = {
           await Render.thinkingDone(t);
           Render.verdict(ev.verdict, beforeImg, Render.interimEl || null);
           Render.interimEl = null;
-          const history = [{ name: userDisplayName(run?.user, ev.historyName), decision: ev.verdict.decision, at: Date.now(), user: run?.user || null, verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
-          Store.set({ history }); Persistence.save(history); Render.history(history);
+          if (run) this.recordHistory(run, { name: userDisplayName(run.user, ev.historyName), decision: ev.verdict.decision, verdict: slimVerdict(ev.verdict) });
         }
       }
       if (run && run.controller.signal.aborted) {
+        if (run.historyId && !Store.state.history.find(h => h.id === run.historyId && h.verdict)) this.recordHistory(run, { decision: 'STOPPED' });
         Render.clearInterim();
         await Render.thinkingDone(t, true);
       }
@@ -1021,9 +1027,10 @@ const Controller = {
   pruneStaleRunning(keepJobId = null) {
     // Only the latest saved job may be RUNNING. Older RUNNING
     // records are stale leftovers, never restored or replayed.
-    const history = Store.state.history.filter(h =>
-      h.decision !== 'RUNNING' || (keepJobId && h.jobId === keepJobId));
-    if (history.length !== Store.state.history.length) {
+    const history = Store.state.history.map(h =>
+      h.decision === 'RUNNING' && !(keepJobId && h.jobId === keepJobId) && Store.state.current?.historyId !== h.id
+        ? { ...h, decision: 'STOPPED' } : h);
+    if (JSON.stringify(history) !== JSON.stringify(Store.state.history)) {
       Store.set({ history }); Persistence.save(history); Render.history(history);
     }
     return history;
@@ -1040,9 +1047,7 @@ const Controller = {
     $('#empty').style.display = 'none';
     if (job.user) Render.user(job.user.text, restoreAttachments(job.user));
     else Render.user(job.name || 'Check this UI');
-    const rest = Store.state.history.filter(h => h.decision !== 'RUNNING');
-    const history = [{ name: userDisplayName(job.user, job.name), decision: 'RUNNING', at: job.at || Date.now(), jobId: job.id, user: job.user || null }, ...rest];
-    Store.set({ history }); Persistence.save(history); Render.history(history);
+    run.historyId = job.id; this.recordHistory(run, { name: userDisplayName(job.user, job.name), decision: 'RUNNING', at: job.at || Date.now(), jobId: job.id });
     try {
       await this.runStream(Transport.pollJob(job.id, run.controller.signal), null, run);
     } finally {
@@ -1060,7 +1065,8 @@ const Controller = {
     Render.queueRemove(item);
     if (!item.rendered) Render.user(item.text, item.usable);
     item.user = item.user || await buildUserMeta(item.text, item.usable);
-    run.user = item.user;
+    run.user = item.user; run.historyId = item.id;
+    this.recordHistory(run, { decision: 'RUNNING' });
     item.rendered = true;
     const payload = {
       model: ModelPref.current(),
@@ -1263,6 +1269,7 @@ Bus.on('open-history-item', a => {
   $('#empty').style.display = 'none';
   $('#messages').innerHTML='';
   if (h.user) Render.user(h.user.text, restoreAttachments(h.user));
+  if (!h.verdict) { Render.agent(`<div class="focal">Check did not finish.</div><p class="body">Your message is saved here. Send it again to run the check.</p><div class="actions"><button class="primary" data-action="new">New check</button></div>`); return; }
   const v = h.verdict || {};
   const cls = h.decision === 'FAIL' ? 'fail' : h.decision === 'PASS' ? 'pass' : 'esc';
   const d = v.dissection || {};

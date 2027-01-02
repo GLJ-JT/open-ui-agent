@@ -1176,6 +1176,11 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(!indexOnly.includes('M12 20h9'), 'new check icon no longer pen only');
   assert.ok(appCss.includes('.topbar .newcheckicon{width:48px;height:48px;min-width:48px;min-height:48px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#3a3a40;padding:0}'), 'new check icon only, no outline or button background, 48 target');
   assert.ok(!/\.newcheckicon\{[^}]*(border:1px|background:#fff)/.test(appCss), 'new check no outline button fill');
+  assert.ok(appJs.includes("this.recordHistory(run, { decision: 'RUNNING' })"), 'history saved at send, not verdict only');
+  assert.ok(appJs.includes("decision: 'FAILED'") && appJs.includes("decision: 'STOPPED'"), 'failed/stopped checks stay in history');
+  assert.ok(appJs.includes('Check did not finish.'), 'unfinished history opens with saved message');
+  assert.ok(appCss.includes('.side .brandrow{padding:0 12px') && appCss.includes('.histtitle{font-size:13px;font-weight:600;color:#5b5b62;padding:0 12px'), 'panel one left text column');
+  assert.ok(indexOnly.includes('class="newcheckicon"') && indexOnly.includes('<svg width="20" height="20"'), 'new check icon fits brand line height, 48 touch box');
   assert.ok(!appCss.includes('margin-left:-12px'), 'no off-grid ghost indent');
   // Stats group with the focal, body reads after a clear gap; brief,
   // gaze and score use greyscale text, no fill, so expanded evidence
