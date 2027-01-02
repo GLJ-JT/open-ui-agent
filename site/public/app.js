@@ -729,22 +729,24 @@ const Render = {
     const unread=(v.inventory&&v.inventory.unread)||[];
     const delta=d.repair_score!=null?d.repair_score-score.total:null;
     const std=d.score_standard||{};
-    return `<div class="dissect">
-    <div class="dsec"><h3>Who this is for (blinded brief)</h3><p>${esc(b.user||'')}</p><p>${esc(b.job||'')} Biggest interest: ${esc(b.biggest_interest||'')}</p><p>Now: ${esc(b.current_step||'')} Next: ${esc(b.desired_next_step||'')}</p>
+    // Verdict first, report collapsed: Keep/Fix and any blocking
+    // human input stay visible; brief, ideal, gaze and score are
+    // evidence behind one disclosure, same for FAIL/PASS/ESCALATE.
+    const keepFix=`<div class="keepfix">${(d.keep||[]).length?`<div class="dsec keep"><h3>Keep</h3><ul>${d.keep.map(k=>`<li>${esc(k)}</li>`).join('')}</ul></div>`:''}
+    ${(d.fix||[]).length&&v.decision!=='PASS'?`<div class="dsec fix"><h3>Fix</h3><ul>${d.fix.map(f=>`<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul></div>`:''}
+</div>${d.human_input?`<p class="body"><b>Human input needed:</b> ${esc(d.human_input)}</p>`:''}`;
+    const details=`<details class="dmore"><summary>Brief, gaze and score ${score.total}/100${d.repair_score!=null?` to ${d.repair_score}/100 (${delta>=0?'+':''}${delta})`:''}</summary>
+    <div class="dsec"><h3>Who this is for${b.corrected_from_inventory?' (corrected from screen)':' (blinded brief)'}</h3><p>${esc(b.user||'')}</p><p>${esc(b.job||'')} Biggest interest: ${esc(b.biggest_interest||'')}</p><p>Now: ${esc(b.current_step||'')} Next: ${esc(b.desired_next_step||'')}</p>
     ${confLine?`<p><b>Confidence per claim:</b> ${esc(confLine)}</p>`:''}
-    ${(b.questions||[]).length?`<p><b>Questions:</b> ${esc(b.questions.join(' '))}</p>`:''}
     ${unread.length?`<p><b>Unread, not invented:</b> ${esc(unread.join('; '))}</p>`:''}</div>
-    <div class="dsec"><h3>Ideal outcome</h3><p>${esc(ideal.status_quo||'')}</p><p><b>Happy:</b> ${esc(ideal.happy||'')}</p><p>${esc(ideal.journey||'')}</p></div>
-    <div class="dsec"><h3>Predicted eye journey, not measured</h3><p>Prediction from size, contrast and layout. No eye tracking was run.</p><p>${esc(g.landing||'')}</p><ul>${(g.journey||[]).map(j=>`<li>${esc(j.point)} <span>(${esc(j.alertness)})</span> ${esc(j.effect)}</li>`).join('')}</ul>
-    <p>Predicted end action: ${esc(g.objective_action||'none')} Predicted time: ${esc(g.time_spent||'')}</p>
-    <p>Predicted energy ${esc(subj.energy||'')} mood ${esc(subj.mood||'')} satisfaction ${esc(subj.satisfaction||'')} willingness ${esc(subj.willingness||'')} clarity ${esc(subj.clarity||'')}</p><p>${esc(g.alignment||'')}</p></div>
+    <div class="dsec"><h3>Now to ideal</h3><p><b>Now:</b> ${esc(ideal.status_quo||'')}</p><p><b>Ideal:</b> ${esc(ideal.happy||'')}</p><p>${esc(ideal.journey||'')}</p></div>
+    <div class="dsec"><h3>Predicted eye journey, not measured</h3><p>${esc(g.landing||'')}</p><ul>${(g.journey||[]).map(j=>`<li>${esc(j.point)} <span>(${esc(j.alertness)})</span> ${esc(j.effect)}</li>`).join('')}</ul>
+    <p>Predicted end action: ${esc(g.objective_action||'none')} · ${esc(g.time_spent||'')} · clarity ${esc(subj.clarity||'')}</p><p>${esc(g.alignment||'')}</p></div>
     <div class="dsec"><h3>Score before ${score.total}/100${d.repair_score!=null?` · after ${d.repair_score}/100 (${delta>=0?'+':''}${delta})`:''}</h3>
-    <p>Same rubric, same model standard${std.model?` (${esc(std.model)}${std.rescore_model&&std.rescore_model!==std.model?' → '+esc(std.rescore_model):''})`:''}. Pass needs improvement of 15 or more and no critical issue. The number alone is not a grade.</p>
+    <p>Same rubric, same model standard${std.model?` (${esc(std.model)}${std.rescore_model&&std.rescore_model!==std.model?' → '+esc(std.rescore_model):''})`:''}. Pass needs +15 and no critical issue.</p>
     ${(score.breakdown||[]).map(x=>`<div class="scorerow"><span>${esc(x.part)}</span><span>${x.points}/${x.max}</span></div><div class="scorebar"><i style="width:${Math.round(100*x.points/Math.max(1,x.max))}%"></i></div><p>${esc(x.why)}</p>`).join('')}
-    ${(d.critical_issues||[]).length?`<p><b>Critical issues:</b> ${esc(d.critical_issues.join('; '))}</p>`:''}</div>
-    <div class="dsec"><h3>Keep</h3><ul>${(d.keep||[]).map(k=>`<li>${esc(k)}</li>`).join('')}</ul>
-    <h3>Fix</h3><ul>${(d.fix||[]).map(f=>`<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul>
-    ${d.human_input?`<p><b>Human input needed:</b> ${esc(d.human_input)}</p>`:''}</div></div>`;
+    ${(d.critical_issues||[]).length?`<p><b>Critical issues:</b> ${esc(d.critical_issues.join('; '))}</p>`:''}</div></details>`;
+    return `<div class="dissect">${keepFix}${details}</div>`;
   },
   verdict(v, beforeImg, replaceEl = null) {
     this.lastVerdict = v;

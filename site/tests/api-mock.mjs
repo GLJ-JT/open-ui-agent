@@ -1002,3 +1002,68 @@ console.log('rule registry trigger/gate/eval tests passed');
   }
   console.log('anti-429 limiter tests passed');
 }
+
+// Verdict format validation (2027-01-02 live ESCALATE): brief wrong,
+// unread invented, ideal=current, generic keep/fix, report wall.
+// Same pass for FAIL, PASS and ESCALATE.
+{
+  const { validateVerdictAgainstInventory, validateUnread } =
+    await import('../functions/api/chat.js');
+  const inv = { app: 'Northstar Enterprise Sales', layout: 'sidebar KPI row forecast',
+    unread: ['scatter labels', 'Forecast axis values blurred'],
+    regions: [
+      { name: 'Sidebar', purpose: 'nav', items: ['Overview', 'Pipeline', 'Renewals 2'] },
+      { name: 'KPI row', purpose: 'quota', items: ['72% Quota attainment', '3.1x Pipeline coverage'] },
+      { name: 'Forecast', purpose: 'chart', items: ['W8 commit $1.84M'] }] };
+  assert.deepEqual(validateUnread(inv.unread, inv), ['Forecast axis values blurred'],
+    'invented scatter unread dropped, real region unread kept');
+  const mk = (decision) => ({ decision, scope: 'Desktop',
+    focal: 'What specific phase of the workflow is the user in?',
+    evidence: ['Four KPI cards equal weight'], fix_text: 'Make 72% quota dominant',
+    inventory: JSON.parse(JSON.stringify(inv)),
+    dissection: {
+      brief: { user: 'Operations Manager', job: 'Monitor daily business performance metrics',
+        desired_next_step: 'Investigate bottlenecks',
+        confidence: { user: 'medium', job: 'medium', desired_next_step: 'low' },
+        questions: ['What specific phase of the workflow is the user in when they first open the dashboard?'] },
+      ideal_outcome: { status_quo: 'Manager instantly spots pipeline bottlenecks.',
+        happy: 'The manager sees scattered metrics and competing filters without an obvious path.',
+        journey: 'Open, scan Forecast, act.' },
+      keep: ['Comprehensive sidebar team attainment list', '72% Quota attainment card readable'],
+      fix: [{ element: 'KPI row', cause: 'equal weight', change: 'Establish one dominant card' },
+            { element: '72% Quota attainment', cause: 'competes with 3.1x', change: 'Make quota the one dominant figure' }],
+      human_input: 'Low brief confidence on desired_next_step. Answer before redesign: workflow?' } });
+  for (const decision of ['FAIL', 'PASS', 'ESCALATE']) {
+    const v = validateVerdictAgainstInventory(mk(decision), inv,
+      { brand: 'Northstar', industry: 'enterprise sales' });
+    assert.ok(v.dissection.brief.user.includes('Sales manager'), decision + ' brief corrected');
+    assert.equal(v.dissection.brief.corrected_from_inventory, true);
+    assert.deepEqual(v.dissection.brief.questions, [], decision + ' generic question dropped');
+    assert.deepEqual(v.inventory.unread, ['Forecast axis values blurred']);
+    assert.ok(v.dissection.ideal_outcome.status_quo.includes('scattered'), decision + ' ideal unswapped');
+    assert.ok(v.dissection.ideal_outcome.happy.includes('instantly spots'));
+    assert.ok(!v.dissection.keep.some((k) => k.startsWith('Comprehensive')), decision + ' generic keep dropped');
+    assert.ok(v.dissection.fix.some((f) => f.element.includes('72%')), decision + ' specific fix kept');
+    assert.equal(v.dissection.human_input, '', decision + ' non-blocking human input cleared');
+  }
+  const esc = validateVerdictAgainstInventory(mk('ESCALATE'), inv, {});
+  assert.equal(esc.decision, 'FAIL', 'readable screen judged, not parked on brief question');
+  assert.equal(esc.focal, 'Make 72% quota dominant');
+  // Genuinely blocking escalate survives: unknown scope, no inventory.
+  const blocked = validateVerdictAgainstInventory(
+    { decision: 'ESCALATE', scope: 'Unknown', focal: 'Which screen is this?',
+      evidence: [], fix_text: '', inventory: { regions: [], unread: [] }, dissection: null },
+    { regions: [] }, {});
+  assert.equal(blocked.decision, 'ESCALATE');
+  // Prompt contracts + collapsed rendering, no grey report wall.
+  assert.ok(!INVENTORY_SHAPE.includes('"scatter labels"'), 'shape example no longer primes scatter');
+  assert.ok(SYNTHESIS_SHAPE.includes('Inventory wins over brief'));
+  assert.ok(SYNTHESIS_SHAPE.includes('Low brief confidence alone NEVER escalates'));
+  const { readFileSync } = await import('node:fs');
+  const appJs = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const appCss = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
+  assert.ok(appJs.includes('<details class="dmore">'), 'brief/gaze/score collapsed');
+  assert.ok(appJs.includes('keepfix'), 'keep/fix two-column block');
+  assert.ok(!/\.dsec\{[^}]*background:#f2f2f5/.test(appCss), 'no grey wall cards');
+  console.log('verdict format validation tests passed');
+}

@@ -37,7 +37,7 @@ import { JOE_THINKING, REPAIR_SHAPE, VERDICT_SHAPE, INVENTORY_SHAPE,
 import { scanCode, inferScope, sanitizeInventory, repairViewport,
   sanitizeViewport } from '../_lib/gates.mjs';
 import { parseVerdict, coerceInventoryStage, sanitizeDissection,
-  callStage, buildRepair } from '../_lib/stages.mjs';
+  validateVerdictAgainstInventory, callStage, buildRepair } from '../_lib/stages.mjs';
 
 // Public surface kept stable for tests and inspection; implementation
 // lives in _lib/models.mjs, prompts.mjs, gates.mjs and stages.mjs.
@@ -58,7 +58,8 @@ export { scanCode, repairViewport, sanitizeViewport, inventoryChecklist,
   normalizeRepairHtml, checkFixContrast, REPAIR_CSS_CONTRACT }
   from '../_lib/gates.mjs';
 export { repairJsonText, parseModelJson, coerceInventoryStage,
-  sanitizeDissection, callStage } from '../_lib/stages.mjs';
+  sanitizeDissection, validateVerdictAgainstInventory, validateUnread,
+  callStage } from '../_lib/stages.mjs';
 
 // Promoted lessons cached per isolate; promotion takes effect within
 // minutes without a redeploy.
@@ -418,7 +419,7 @@ export async function onRequestPost({ request, env }) {
             rulePacks = selectRulePacks({ ctx, message, codeText, hasImage: Boolean(imagePart) });
             systemInstruction = critiqueSystem(ctx, rulePacks);
             const lowFields=lowConfidenceBriefFields(briefStage.json);
-            if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
+            if(lowFields.length) status('judging','Brief confidence low',`Checked against inventory, not blocking: ${lowFields.join(', ')}`);
             status('judging','Synthesising data and context','After inventory and brief: ideal, predicted gaze, score, then keep and fix');
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
             const synth = await callStage({apiKey,glmKey,status,preferModel,stageKind:'synthesis',label:'Synthesising verdict',
@@ -435,13 +436,11 @@ export async function onRequestPost({ request, env }) {
                 model:MODEL_LABEL[synth.model], model_id:synth.model, rescore_model:'',
                 standard:'same rubric parts, same model standard, before/after only'};
             }
-            if (lowFields.length && verdict.dissection) {
-              verdict.decision = 'ESCALATE';
-              const q = briefStage.json.questions?.[0]
-                || `Who is this for and what must they do next? Brief confidence is low on ${lowFields.join(', ')}.`;
-              verdict.focal = q;
-              verdict.dissection.human_input = `Low brief confidence on ${lowFields.join(', ')}. Answer before redesign: ${q}`;
-            }
+            // Low brief confidence never blocks: inventory evidence
+            // corrects or confirms the brief deterministically.
+            // ESCALATE survives only when genuinely blocking.
+            validateVerdictAgainstInventory(verdict, inventory,
+              { brand: inv.brand, industry: inv.industry });
             verdict.model = MODEL_LABEL[synth.model];
             status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
           } else {
@@ -470,7 +469,8 @@ export async function onRequestPost({ request, env }) {
                 parts:fbParts, system:systemInstruction, maxTokens:2500,
                 
                 validate:(j)=>Boolean(j?.decision&&j?.focal)});
-              verdict = parseVerdict(JSON.stringify(fb.json), scopeHint);
+              verdict = validateVerdictAgainstInventory(
+                parseVerdict(JSON.stringify(fb.json), scopeHint), null, {});
               verdict.model = MODEL_LABEL[fb.model];
               verdict.prompt_version = promptVersion;
               verdict.rule_packs = rulePacks.map((p) => p.id);

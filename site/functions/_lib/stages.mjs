@@ -147,6 +147,93 @@ export function sanitizeDissection(d) {
       ?{rubric:clipList(d.score_standard.rubric,6,80),model:clip(d.score_standard.model,40),
         rescore_model:clip(d.score_standard.rescore_model,40),model_id:clip(d.score_standard.model_id,60),standard:clip(d.score_standard.standard,80)}:null};
 }
+
+// Deterministic verdict validation against inventory (2027-01-02
+// live ESCALATE): blinded brief guessed Operations Manager for an
+// Enterprise Sales screen, unread invented "scatter labels" primed
+// by the shape example, ideal described the current problem, and
+// low brief confidence blocked repair with a generic question.
+// Inventory is evidence; brief/gaze/ideal are predictions. This
+// pass drops invented unread, corrects a disproved brief, unswaps
+// ideal, drops generic keep/fix, and unblocks non-blocking
+// escalations. PASS and FAIL get the same pass as ESCALATE.
+const CHART_TYPES = ['scatter','pie','heatmap','sparkline','funnel','treemap','sankey'];
+const GENERIC_WORDS = new Set(['labels','label','text','values','value','unread','blurred','cropped','chart','charts','section','region','area','panel','card','cards','row','rows','list','items','item','screen','dashboard','data','metrics','metric','content','elements','element','hierarchy','layout','design','visual','clear','clean','comprehensive','full','inventory','present','preserved','objective','specific','general','overall','user','users']);
+const wordsOf = (s) => String(s || '').toLowerCase().match(/[a-z][a-z0-9]{2,}/g) || [];
+export function inventoryText(inventory, meta = {}) {
+  const parts = [meta.brand, meta.industry, inventory?.app, inventory?.layout];
+  for (const r of inventory?.regions || []) parts.push(r.name, r.purpose, ...(r.items || []));
+  return parts.filter(Boolean).join(' ').toLowerCase();
+}
+export function validateUnread(unread, inventory, meta = {}) {
+  const text = inventoryText(inventory, meta);
+  const invWords = new Set(wordsOf(text));
+  return (Array.isArray(unread) ? unread : []).filter((u) => {
+    const s = String(u || '').toLowerCase();
+    // Invented chart type: named in unread, absent from inventory.
+    if (CHART_TYPES.some((t) => s.includes(t) && !text.includes(t))) return false;
+    // Must reference something actually inventoried.
+    return wordsOf(s).some((w) => !GENERIC_WORDS.has(w) && invWords.has(w));
+  });
+}
+export function validateVerdictAgainstInventory(verdict, inventory, meta = {}) {
+  if (!verdict) return verdict;
+  const inv = inventory || verdict.inventory;
+  if (verdict.inventory) verdict.inventory.unread =
+    validateUnread(verdict.inventory.unread, inv, meta);
+  const d = verdict.dissection;
+  const text = inventoryText(inv, meta);
+  const invWords = new Set(wordsOf(text));
+  const overlaps = (s) => wordsOf(s).some((w) => !GENERIC_WORDS.has(w) && invWords.has(w));
+  if (d?.brief) {
+    const b = d.brief;
+    const domain = /quota|pipeline|deals|revenue|sales/.test(text) ? 'sales'
+      : /patient|clinical|health/.test(text) ? 'health'
+      : /payment|bank|finance|invoice/.test(text) ? 'finance'
+      : /property|rent|housing/.test(text) ? 'property' : '';
+    const briefText = `${b.user} ${b.job}`.toLowerCase();
+    const genericOps = /operations manager|business performance|operational/.test(briefText);
+    if (domain && genericOps && !briefText.includes(domain)) {
+      b.user = domain === 'sales' ? 'Sales manager leading a team to quota'
+        : `${domain[0].toUpperCase()}${domain.slice(1)} team lead`;
+      b.job = domain === 'sales'
+        ? 'See quota, commit, coverage and which reps or deals need a push'
+        : b.job;
+      b.corrected_from_inventory = true;
+      if (b.confidence) { b.confidence.user = 'medium'; b.confidence.job = 'medium'; }
+    }
+    // Generic workflow questions never block when screen is readable.
+    b.questions = (b.questions || []).filter((q) =>
+      !/workflow|phase|when they first open/i.test(q));
+  }
+  if (d?.ideal_outcome) {
+    const problem = /competing|scattered|struggle|without an obvious|no clear|hesitat|friction|confus/i;
+    const { status_quo, happy } = d.ideal_outcome;
+    if (problem.test(happy || '') && !problem.test(status_quo || '')) {
+      d.ideal_outcome.status_quo = happy;
+      d.ideal_outcome.happy = status_quo;
+    }
+  }
+  if (d) {
+    d.keep = (d.keep || []).filter((k) => overlaps(k)
+      && !(/^(comprehensive|full|complete|good|clear|strong)\b/i.test(k) && !/[0-9%$]/.test(k)));
+    d.fix = (d.fix || []).filter((f) => overlaps(`${f.element} ${f.change}`));
+    if (verdict.decision === 'FAIL' && !d.fix.length && verdict.fix_text)
+      d.fix = [{ element: verdict.fix_text, cause: '', change: verdict.fix_text }];
+    if (/low brief confidence|workflow|answer before redesign/i.test(d.human_input || ''))
+      d.human_input = '';
+  }
+  // Escalate only blocking: readable inventory + known scope +
+  // evidence means judge it, do not park it on a brief question.
+  if (verdict.decision === 'ESCALATE' && inv?.regions?.length >= 2
+      && verdict.scope !== 'Unknown'
+      && (verdict.evidence?.length || verdict.fix_text)) {
+    verdict.decision = 'FAIL';
+    if (/\?/.test(verdict.focal || '') && verdict.fix_text)
+      verdict.focal = verdict.fix_text;
+  }
+  return verdict;
+}
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
