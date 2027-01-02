@@ -5,7 +5,7 @@ import { MODEL_LABEL, REPAIR_HEARTBEAT_MS, modelOrder, stageModelOrder,
   stageFailureReason, callGemini } from './models.mjs';
 import { assembleRepairPrompt, assembleRescorePrompt,
   dissectionRepairPasses } from './prompts.mjs';
-import { sanitizeFixHtml, checkFixContrast, sanitizeInventory,
+import { sanitizeFixHtml, normalizeRepairHtml, checkFixContrast, sanitizeInventory,
   sanitizeViewport, inventoryChecklist, checkRepairDeterministic }
   from './gates.mjs';
 import { PROMPT_VERSION } from './learning.mjs';
@@ -273,7 +273,7 @@ export async function buildRepair({ apiKey, verdict, codeText, status, emit, env
           let parsed;
           try { parsed = parseModelJson(text); }
           catch (parseErr) { throw Object.assign(parseErr, { parse: true, elapsedMs: Date.now() - repairAttemptStartedAt }); }
-          candidate = sanitizeFixHtml(parsed.fix_html);
+          candidate = normalizeRepairHtml(sanitizeFixHtml(parsed.fix_html), repairCtx);
           if (!candidate) throw Object.assign(new Error('repair shape invalid: no fix_html'), { shape: true, elapsedMs: Date.now() - repairAttemptStartedAt });
           verdict.repair_model = MODEL_LABEL[model]; break;
         } catch (err) {

@@ -61,6 +61,72 @@ export function sanitizeFixHtml(html) {
   return out.slice(0, 20000);
 }
 
+// Deterministic repair CSS contract, injected server-side after
+// sanitising so a weak repair model cannot omit it: interactive
+// hover/focus-visible states, badge/trend contrast token pairs, and
+// no dead "#" links (converted to honest preview buttons). Live run
+// 2027-01-02 failed all five: dead filter, badge padding 2px grid,
+// dead # link, badge white-on-light 1.04:1, trend green 3.13:1.
+export const REPAIR_CSS_CONTRACT = `:root{--positive:#067647;--negative:#b42318;--badge-bg:#111113;--badge-text:#ffffff}
+:where(button,a,[role="button"],select,input,textarea,[tabindex]):hover{filter:brightness(.97)}
+:where(button,a,[role="button"],select,input,textarea,[tabindex]):focus-visible{outline:2px solid var(--text,#111113);outline-offset:2px}
+.badge,.count-badge,[class*="badge"]{background:var(--badge-bg)!important;color:var(--badge-text)!important;padding:2px 8px!important;min-height:20px;display:inline-flex;align-items:center;justify-content:center}
+.metric-trend.positive,.trend.positive,.delta.positive,.positive-delta,.trend-up{color:var(--positive)!important}
+.metric-trend.negative,.trend.negative,.delta.negative,.negative-delta,.trend-down{color:var(--negative)!important}`;
+// Workbench weight discipline, deterministic: dashboards are 400/500
+// with 600 for exactly one main figure. Weak models repeat 600/700
+// declarations and fail the gate every rebuild, so normalise before
+// the gate: 700/800/bold -> 500, 600 kept only on the main-figure
+// selector (or first 600 declaration), the rest -> 500.
+function normalizeWorkbenchWeights(html) {
+  let out = String(html || '');
+  // Which 600 survives: a main-figure-ish selector if present.
+  const decls = [...out.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  let keepSel = null;
+  for (const m of decls) {
+    if (!/font-weight\s*:\s*600\b/i.test(m[2]) && !/font\s*:[^;}]*\b600\b/i.test(m[2])) continue;
+    if (/main-figure|hero|kpi-value|metric-value|primary-figure|big-number|headline-number/i.test(m[1])) { keepSel = m[1]; break; }
+    if (!keepSel) keepSel = m[1];
+  }
+  let kept600 = false;
+  const fixWeight = (sel) => (m, pre, w) => {
+    const weight = String(w).toLowerCase();
+    if (weight === '600') {
+      if (sel === keepSel && !kept600) { kept600 = true; return m; }
+      return pre + '500';
+    }
+    return pre + '500'; // 700 / 800 / bold
+  };
+  out = out.replace(/([^{}]+)\{([^{}]*)\}/g, (whole, sel, body) => {
+    let b = body.replace(/(font-weight\s*:\s*)(600|700|800|bold)\b/gi, fixWeight(sel));
+    b = b.replace(/(font\s*:[^;}]*?\b)(600|700|800|bold)(?=\s+\d)/gi, fixWeight(sel));
+    return sel + '{' + b + '}';
+  });
+  // Inline styles: no main figure there, heavy weights -> 500,
+  // 600 -> 500 unless nothing kept yet.
+  out = out.replace(/style\s*=\s*"([^"]*)"/gi, (whole, body) => {
+    let b = body.replace(/(font-weight\s*:\s*)(600|700|800|bold)\b/gi, fixWeight('[inline]'));
+    return 'style="' + b + '"';
+  });
+  return out;
+}
+export function normalizeRepairHtml(html, ctx = null) {
+  let out = String(html || '');
+  if (!out) return out;
+  if (ctx?.isDashboard) out = normalizeWorkbenchWeights(out);
+  // Dead placeholder links become honest preview buttons, never "#".
+  out = out.replace(/<a\b([^>]*)\shref\s*=\s*(?:"#\s*"|'#\s*'|""|'')([^>]*)>([\s\S]*?)<\/a\s*>/gi,
+    (m, before, after, inner) => `<button type="button"${before}${after}>${inner}</button>`);
+  if (!out.includes('data-joe-repair-contract')) {
+    const weightCss = ctx?.isDashboard
+      ? '\nb,strong{font-weight:500}' : '';
+    const style = `<style data-joe-repair-contract>${REPAIR_CSS_CONTRACT}${weightCss}</style>`;
+    out = /<\/head\s*>/i.test(out) ? out.replace(/<\/head\s*>/i, style + '</head>')
+      : style + out;
+  }
+  return out;
+}
+
 // ---- Repair self-check gate -------------------------------------------
 // The After preview must never repeat the failure the critique named.
 // Deterministic contrast check over the fix HTML CSS: resolve :root
@@ -187,19 +253,24 @@ export function checkFixContrast(html) {
 
   let bodyText = null;
   const backgrounds = []; // {sel, stops, hasColor}
-  const textColors = [];  // {sel, fg, ownStops}
-  for (const rule of rules) {
+  const textColors = [];  // {sel, fg, ownStops, index}
+  const overrides = []; // later !important colour/background rules
+  rules.forEach((rule, index) => {
     const stops = backgroundStops(rule.decls['background-color'] || rule.decls.background, vars, pageBg);
     const fgA = parseColorA(rule.decls.color, vars);
     const fg = fgA ? composite(fgA, pageBg) : null;
     for (const sel of rule.selector) {
       if (stops.length) backgrounds.push({ sel, stops, hasColor: Boolean(fg) });
       if (fg) {
-        textColors.push({ sel, fg, ownStops: stops });
+        textColors.push({ sel, fg, ownStops: stops, index });
         if (/^(body|html|\*|:root)$/i.test(sel)) bodyText = fg;
       }
     }
-  }
+    const imp = (v) => /!important/i.test(String(v || ''));
+    if (imp(rule.decls.color) || imp(rule.decls['background-color']) || imp(rule.decls.background))
+      for (const sel of rule.selector)
+        overrides.push({ index, classes: new Set([...sel.matchAll(/\.([\w-]+)/g)].map((x) => x[1])) });
+  });
   // Text with no explicit colour inherits body colour, else browser black.
   const defaultText = bodyText || [0, 0, 0];
   const worstStop = (fg, stops) =>
@@ -225,8 +296,13 @@ export function checkFixContrast(html) {
     if (surface.stops.includes(pageBg) || covered(surface)) continue;
     record(`inherited text on ${surface.sel}`, defaultText, surface.stops, 4.5);
   }
-  for (const { sel, fg, ownStops } of textColors) {
+  for (const { sel, fg, ownStops, index } of textColors) {
     if (/^(body|html|\*|:root)$/i.test(sel)) continue;
+    // A later !important contract rule on the same class wins the
+    // cascade in the browser; pairing the overridden declaration
+    // anyway was a false fail (badge white-on-light, trend green).
+    const selClasses = new Set([...sel.matchAll(/\.([\w-]+)/g)].map((x) => x[1]));
+    if (overrides.some((o) => o.index > index && [...o.classes].some((c) => selClasses.has(c)))) continue;
     if (ownStops.length) {
       record(sel, fg, ownStops, 4.5);
     } else if (contrastRatio(fg, pageBg) < 4.5 &&
@@ -388,6 +464,10 @@ export function checkGridAlignment(html) {
       for (const v of vals) {
         if (v === 0 || v % 4 === 0) continue;
         if (prop.startsWith('padding') && OPTICAL_PADDING.has(Math.abs(v))) continue;
+        // Badge/chip/tag padding is an optical text inset (2px 8px
+        // contract), related-items band, not layout spacing.
+        if (prop.startsWith('padding') && /badge|chip|tag|pill|count/i.test(sel)
+            && [1, 2, 6, 7].includes(Math.abs(v))) continue;
         if ((prop === 'gap' || prop.endsWith('-gap')) && (v === 2 || v === 6)) continue;
         if (bento && v === 14) continue;
         offGrid.push(`${sel} ${prop}:${v}px`);
@@ -531,8 +611,9 @@ export const GATE_REGISTRY = [
     if (/<button\b[^>]*class\s*=\s*["'][^"']*\b(primary|cta)\b[^"']*["'][^>]*\bdisabled\b/i.test(src)
         || /<button\b[^>]*\bdisabled\b[^>]*class\s*=\s*["'][^"']*\b(primary|cta)\b/i.test(src))
       out.push('Dead primary action: the primary button is disabled.');
-    if (/<a\b[^>]*href\s*=\s*["']#["']/i.test(src))
-      out.push('Dead primary action: a link points at "#" and goes nowhere.');
+    if (/<a\b[^>]*href\s*=\s*(?:"#\s*"|'#\s*'|""|''|"#")/i.test(src)
+        || /<a\b[^>]*href\s*=\s*["']\s*javascript:/i.test(src))
+      out.push('Dead primary action: a link points at "#" and goes nowhere. Use a button or a real section anchor.');
     return out;
   } },
   { id: 'dirty-shadow', rules: [11], run: ({ src }) => {

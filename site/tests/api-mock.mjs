@@ -637,3 +637,66 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(stagesSrc.includes('going straight to Flash-Lite'), '429 fast fallback');
   console.log('background interrupted fix tests passed');
 }
+
+// Live repair failures 2027-01-02: dead filter hover/focus, badge
+// padding 2px grid, dead # link, badge contrast 1.04, trend 3.13.
+// Deterministic CSS contract injection must fix all five; raw model
+// output must still fail (gate accurate, not weakened).
+{
+  const { normalizeRepairHtml, checkFixContrast, REPAIR_CSS_CONTRACT } =
+    await import('../functions/api/chat.js');
+  for (const phrase of ['--positive:#067647','--badge-bg:#111113','padding:2px 8px','Never href="#"',':focus-visible'])
+    assert.ok(REPAIR_CSS_CONTRACT.includes(phrase) || REPAIR_SHAPE.includes(phrase), phrase);
+  const liveBad = goodRepair
+    .replace('button:hover{background:#eee}button:focus-visible{outline:2px solid #111}', '')
+    .replace('</style>', `.badge{padding:2px}.nav-item.active .badge{color:#ffffff;background:#f9fafd}.metric-trend.positive{color:#16a34a}</style>`)
+    .replace('<button>2017</button>', '<button>2017</button><a href="#">View pipeline</a><span class="badge">2</span><span class="metric-trend positive">+10.5 pts</span>');
+  const rawFails = [...checkRepairDeterministic(liveBad, dashVerdict),
+    ...checkFixContrast(liveBad).failures].join('\n');
+  assert.ok(rawFails.includes('Dead filter'), rawFails);
+  assert.ok(rawFails.includes('Dead primary'), rawFails);
+  assert.ok(rawFails.includes('1.04:1') || rawFails.includes('badge'), rawFails);
+  assert.ok(rawFails.includes('3.13:1') || rawFails.includes('metric-trend'), rawFails);
+  const fixed = normalizeRepairHtml(liveBad);
+  assert.ok(!fixed.includes('href="#"'), 'dead link converted');
+  assert.ok(fixed.includes('<button type="button">View pipeline</button>'), fixed.slice(-400));
+  assert.ok(fixed.includes(':hover') && fixed.includes(':focus-visible'));
+  assert.deepEqual(checkRepairDeterministic(fixed, dashVerdict), [],
+    checkRepairDeterministic(fixed, dashVerdict).join('\n'));
+  assert.equal(checkFixContrast(fixed).ok, true,
+    checkFixContrast(fixed).failures.join('\n'));
+  // Badge padding alone is optical whitelist, other off-grid still fails.
+  assert.deepEqual(checkGridAlignment('<style>.badge{padding:2px 8px}.chip{padding:2px 6px}</style>'), []);
+  assert.ok(checkGridAlignment('<style>.panel{padding:2px}</style>').join('\n').includes('Grid spacing'));
+  // Idempotent: normalising twice injects once.
+  assert.equal(normalizeRepairHtml(fixed), fixed);
+  console.log('repair CSS contract live-failure tests passed');
+}
+
+// Workbench weight repeated failures: deterministic normalisation
+// before the gate, dashboard only. Raw still fails the gate.
+{
+  const { normalizeRepairHtml } = await import('../functions/api/chat.js');
+  const heavy = goodRepair.replace('</style>',
+    '.a{font-weight:700}.b{font-weight:800}.c{font-weight:bold}' +
+    '.d{font-weight:600}.main-figure{font-weight:600}.e{font:600 20px sans-serif}</style>')
+    .replace('<b>-94.34%</b>', '<b class="main-figure">-94.34%</b>');
+  assert.ok(checkRepairDeterministic(heavy, dashVerdict).join('\n')
+    .includes('Workbench weight'), 'raw heavy fails');
+  const fixedW = normalizeRepairHtml(heavy, { isDashboard: true });
+  assert.ok(!/font-weight\s*:\s*(700|800|bold)\b/i.test(fixedW), fixedW.slice(0, 600));
+  assert.equal((fixedW.match(/font-weight\s*:\s*600\b/gi) || []).length, 1,
+    'exactly one surviving 600 declaration');
+  assert.ok(fixedW.includes('.main-figure{font-weight:600}'));
+  assert.deepEqual(checkRepairDeterministic(fixedW, dashVerdict), [],
+    checkRepairDeterministic(fixedW, dashVerdict).join('\n'));
+  // No main-figure selector: first 600 survives, rest demoted.
+  const noMain = normalizeRepairHtml(
+    goodRepair.replace('</style>', '.a{font-weight:600}.b{font-weight:600}</style>'),
+    { isDashboard: true });
+  assert.deepEqual(checkRepairDeterministic(noMain, dashVerdict), []);
+  // Non-dashboard keeps brand weights: normalisation is dashboard-only.
+  const brand = normalizeRepairHtml('<style>.hero{font-weight:700}</style><h1>x</h1>');
+  assert.ok(brand.includes('font-weight:700'), 'non-dashboard untouched');
+  console.log('workbench weight normalisation tests passed');
+}

@@ -45,7 +45,8 @@ export { resolveModelPreference, modelOrder, stageModelOrder,
   BUSY_BACKOFF_BASE_MS, busyBackoffMs, isBusyError, POCKET_STAGGER_MS,
   stageFailureReason } from '../_lib/models.mjs';
 export { scanCode, repairViewport, sanitizeViewport, inventoryChecklist,
-  checkGridAlignment, GATE_REGISTRY, checkRepairDeterministic }
+  checkGridAlignment, GATE_REGISTRY, checkRepairDeterministic,
+  normalizeRepairHtml, checkFixContrast, REPAIR_CSS_CONTRACT }
   from '../_lib/gates.mjs';
 export { repairJsonText, parseModelJson, coerceInventoryStage,
   sanitizeDissection, callStage } from '../_lib/stages.mjs';
