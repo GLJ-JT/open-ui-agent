@@ -732,8 +732,8 @@ const Render = {
     // Verdict first, report collapsed: Keep/Fix and any blocking
     // human input stay visible; brief, ideal, gaze and score are
     // evidence behind one disclosure, same for FAIL/PASS/ESCALATE.
-    const keepFix=`<div class="keepfix">${(d.keep||[]).length?`<div class="dsec keep"><h3>Keep</h3><ul>${d.keep.map(k=>`<li>${esc(k)}</li>`).join('')}</ul></div>`:''}
-    ${(d.fix||[]).length&&v.decision!=='PASS'?`<div class="dsec fix"><h3>Fix</h3><ul>${d.fix.map(f=>`<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul></div>`:''}
+    const keepFix=`<div class="keepfix">${(d.fix||[]).length&&v.decision!=='PASS'?`<div class="dsec fix"><h3>Fix</h3><ul>${d.fix.map(f=>`<li><b>${esc(f.element)}</b> ${esc(f.cause)} ${esc(f.change)}</li>`).join('')}</ul></div>`:''}
+    ${(d.keep||[]).length?`<div class="dsec keep"><h3>Keep</h3><ul>${d.keep.map(k=>`<li>${esc(k)}</li>`).join('')}</ul></div>`:''}
 </div>${d.human_input?`<p class="body"><b>Human input needed:</b> ${esc(d.human_input)}</p>`:''}`;
     const details=`<details class="dmore"><summary>Brief, gaze and score ${score.total}/100${d.repair_score!=null?` to ${d.repair_score}/100 (${delta>=0?'+':''}${delta})`:''}</summary>
     <div class="dsec"><h3>Who this is for${b.corrected_from_inventory?' (corrected from screen)':' (blinded brief)'}</h3><p>${esc(b.user||'')}</p><p>${esc(b.job||'')} Biggest interest: ${esc(b.biggest_interest||'')}</p><p>Now: ${esc(b.current_step||'')} Next: ${esc(b.desired_next_step||'')}</p>
@@ -746,11 +746,14 @@ const Render = {
     <p>Same rubric, same model standard${std.model?` (${esc(std.model)}${std.rescore_model&&std.rescore_model!==std.model?' → '+esc(std.rescore_model):''})`:''}. Pass needs +15 and no critical issue.</p>
     ${(score.breakdown||[]).map(x=>`<div class="scorerow"><span>${esc(x.part)}</span><span>${x.points}/${x.max}</span></div><div class="scorebar"><i style="width:${Math.round(100*x.points/Math.max(1,x.max))}%"></i></div><p>${esc(x.why)}</p>`).join('')}
     ${(d.critical_issues||[]).length?`<p><b>Critical issues:</b> ${esc(d.critical_issues.join('; '))}</p>`:''}</div></details>`;
-    return `<div class="dissect">${keepFix}${details}</div>`;
+    this._dissectionDetails=details; return `<div class="dissect">${keepFix}</div>`;
   },
   verdict(v, beforeImg, replaceEl = null) {
     this.lastVerdict = v;
     const cls = v.decision === 'FAIL' ? 'fail' : v.decision === 'PASS' ? 'pass' : 'esc';
+    // Dissection Fix already names element/cause/change; repeating the
+    // same points as numbered evidence + Fix text scatters the read.
+    const hasFixList = !!(v.dissection && (v.dissection.fix || []).length && v.decision !== 'PASS');
     let extra = '';
     if (v.decision === 'FAIL' && v.sample) extra = `
       <div class="evidence"><div class="shot">Total today <b>£24</b><div class="pay2">Pay £24</div>
@@ -766,9 +769,9 @@ const Render = {
       <button class="ghost" data-action="escalate">Escalate</button></div>
 `;
     if (v.decision === 'FAIL' && !v.sample && v.repair_status === 'building') extra = `
-      ${(v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
+      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
         `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
-      ${v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
+      ${!hasFixList && v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
       <div class="evidence repairpending"><div class="evrow"><b>…</b><span><b>Building repair.</b> <span data-repair-elapsed>Same layout and content, only the failing parts change.</span></span></div></div>
       <div class="actions"><button class="ghost" data-action="reject">Reject</button></div>`;
     if (v.decision === 'FAIL' && !v.sample && (v.repair_status === 'failed' || v.repair_status === 'timeout')) extra = `
@@ -777,16 +780,16 @@ const Render = {
         : '<b>Repair failed its own check.</b> The rebuilt screen still had unreadable text, so no repair is shown for approval.'}</span></div>
       ${(v.repair_failures || []).map(f => `<div class="evrow"><b>·</b><span>${esc(f)}</span></div>`).join('')}</div>
       <div class="critiquebody" hidden>
-      ${(v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
+      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
         `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
       ${v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}</div>
       <div class="actions"><button class="primary" data-action="retry-repair">Try repair again</button>
       <button class="ghost" data-action="view-critique">View critique</button>
       <button class="ghost" data-action="wireframe">Simplified wireframe</button></div>`;
     if (v.decision === 'FAIL' && !v.sample && !['failed','timeout','building'].includes(v.repair_status)) extra = `
-      ${(v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
+      ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
         `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
-      ${v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
+      ${!hasFixList && v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
       ${v.fix_html ? this.fixBlock(v, beforeImg) : ''}
       <div class="actions">${v.fix_html ? '<button class="primary" data-action="approve-live">Approve repair</button>' : ''}
       ${v.fix_html ? '<button class="ghost" data-action="view-code">View code</button>' : ''}
@@ -798,8 +801,13 @@ const Render = {
     if (v.decision === 'ESCALATE') extra = `
       <div class="actions"><button class="primary" data-action="send-reviewer">Send to a human reviewer</button>
       <button class="ghost" data-action="reject">Reject verdict</button></div>`;
-    const el = this.agent(`<div class="verdict ${cls}">${v.decision}</div>${v.scope_note ? `<p class="scopenote">${esc(v.scope_note)}</p>` : ''}<div class="focal">${esc(v.focal)}</div>
-      ${(v.proof && v.proof.length) ? this.proof(v.proof) : ''}<p class="body">${esc(v.reasoning)}</p>${this.dissection(v)}${extra}`, replaceEl);
+    const dissect=this.dissection(v); const details=this._dissectionDetails||''; this._dissectionDetails='';
+    // One read sequence, one focal point: decision + demoted scope on
+    // one row, focal verdict, proof numbers supporting it, one why,
+    // Fix then Keep in a single column, preview, one primary action,
+    // collapsed details last. Nothing administrative interrupts focal.
+    const el = this.agent(`<div class="verdictrow"><div class="verdict ${cls}">${v.decision}</div>${v.scope_note ? `<p class="scopenote">${esc(v.scope_note)}</p>` : ''}</div><div class="focal">${esc(v.focal)}</div>${(v.proof && v.proof.length) ? this.proof(v.proof) : ''}
+      <p class="body why">${esc(v.reasoning)}</p>${dissect}${extra}${details}`, replaceEl);
     this.lastVerdictEl = el;
     return el;
   }
@@ -1088,7 +1096,7 @@ Bus.on('wireframe', () => {
   Render.agent(`<div class="focal">Simplified wireframe. This is not a repair.</div>
     <p class="body">${esc(v.focal || '')}</p>
     ${(v.proof && v.proof.length) ? Render.proof(v.proof) : ''}
-    ${(v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
+    ${!hasFixList && (v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
       `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
     <div class="actions"><button class="primary" data-action="retry-repair">Try repair again</button></div>`);
 });

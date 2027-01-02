@@ -1067,7 +1067,14 @@ console.log('rule registry trigger/gate/eval tests passed');
   const appJs = readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
   const appCss = readFileSync(new URL('../public/app.css', import.meta.url), 'utf8');
   assert.ok(appJs.includes('<details class="dmore">'), 'brief/gaze/score collapsed');
-  assert.ok(appJs.includes('keepfix'), 'keep/fix two-column block');
+  assert.ok(appJs.includes('keepfix'), 'keep/fix block');
+  // Focal sequence: verdict+scope row, focal, proof, why, single-column
+  // Fix/Keep, preview/action, collapsed details. Evidence that repeats
+  // the Fix list is suppressed so the eye reads one linear path.
+  assert.ok(appCss.includes('.keepfix{display:grid;grid-template-columns:1fr;gap:16px}'), 'fix/keep single column, no gaze split');
+  assert.ok(appJs.indexOf('class="focal"') < appJs.indexOf('this.proof(v.proof)'), 'proof supports focal before why');
+  assert.ok(appJs.includes('hasFixList'), 'duplicate evidence suppressed when fix list present');
+  assert.ok(appCss.includes('.verdictrow{display:flex'), 'scope demoted to verdict row');
   assert.ok(!/\.dsec\{[^}]*background:#f2f2f5/.test(appCss), 'no grey wall cards');
   // Verdict text alignment/size vs Joe standard (rules 5, 6, 22, 25):
   // desktop meta13/body16, mobile body17/24 meta16/500/22, weights
