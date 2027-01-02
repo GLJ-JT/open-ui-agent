@@ -123,6 +123,16 @@ function isRateLimited(ip) {
 // in the key. Stored in the same KV as episodes, 7 day TTL. Only
 // completed verdicts are cached; errors and failed repairs rerun.
 export const CACHE_TTL_SECONDS = 7 * 24 * 60 * 60;
+
+// History label is the user's own words, never a generic
+// 'Question' / 'Image check'. Filename only when the text is the
+// default upload prompt. Interrupt context note is not user text.
+export function userHistoryName(message, attachmentName) {
+  const text = String(message || '').replace(/^\[User interrupted[^\]]*\]\s*/, '').trim();
+  if (text && text !== 'Check this UI') return text.replace(/\s+/g, ' ').slice(0, 80);
+  return String(attachmentName || text || 'Check').slice(0, 80);
+}
+
 export async function cacheKeyFor({ message, imageData, codeText, preferModel, promptVersion }) {
   if (!imageData && !codeText) return null;
   const material = [promptVersion, preferModel || 'auto', message,
@@ -307,18 +317,18 @@ export async function onRequestPost({ request, env }) {
             { text: `User question: ${message}\n${scopeLine}\nJudge this UI screen as a first time visitor on a phone. Transcribe visible labels exactly in your evidence. Do not invent contrast numbers you cannot measure; describe unreadable text plainly.` },
             imagePart,
           ];
-          historyName = 'Image check';
+          historyName = userHistoryName(message, attachments[0]?.name);
         } else if (codeText) {
           const scan = scanCode(codeText);
           status('measuring', 'Measuring code',
             `${scan.lines} lines, ${scan.buttons} button-like elements, ${scan.tiny_fonts} tiny fonts, ${scan.shadows} shadows${scan.dirty_shadows ? `, ${scan.dirty_shadows} dirty single-layer` : ''}`);
           status('judging', `Judging the UI with ${firstModelLabel}`, 'LLM thinking, predicted gaze, decision and doubt');
           input = [{ text: `User question: ${message}\n${scopeLine}\nMeasured code facts, trust these numbers: ${JSON.stringify(scan)}\nJudge this UI code as a first time visitor.\n\nCODE:\n${codeText.slice(0, 60000)}` }];
-          historyName = String(codeFiles[0]?.name || 'Code check').slice(0, 60);
+          historyName = userHistoryName(message, codeFiles[0]?.name);
         } else {
           status('judging', `Judging the question with ${firstModelLabel}`, 'LLM thinking, no attachment to measure');
           input = [{ text: `User asks about their UI, no image or code attached: ${message}\nAnswer plainly and helpfully. If a screen is needed to judge, say what to upload. Use decision ESCALATE, proof empty, evidence empty, fix fields empty.` }];
-          historyName = 'Question';
+          historyName = userHistoryName(message);
         }
 
         let verdict = null;

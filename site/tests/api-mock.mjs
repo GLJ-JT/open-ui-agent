@@ -1190,5 +1190,20 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appJs.includes('resumedJobIds.has(job.id)'), 'job resume deduped one active per page');
   assert.ok(appJs.includes('pruneStaleRunning'), 'stale RUNNING records cleared');
   assert.ok(appJs.includes('latest.id !== job.id'), 'restore only latest job, older RUNNING never replayed');
+  // History user bubble exact: original text, filename, thumbnail
+  // metadata saved and restored, never generic Question/Image check.
+  assert.ok(appJs.includes('buildUserMeta(item.text, item.usable)'), 'user meta built from original message');
+  assert.ok(appJs.includes('thumb: await thumbnail(a.dataUrl)'), 'image thumbnail saved in history meta');
+  assert.ok(appJs.includes('width: a.width || 0, height: a.height || 0'), 'image dimensions saved');
+  assert.ok(appJs.includes('Persistence.saveJob({ id, name, at: Date.now(), user })'), 'saved job carries user meta');
+  assert.ok(appJs.includes('user: run?.user || null'), 'history record carries user meta');
+  assert.ok(appJs.includes('Render.user(job.user.text, restoreAttachments(job.user))'), 'resume restores exact bubble');
+  assert.ok(appJs.includes('Render.user(h.user.text, restoreAttachments(h.user))'), 'history open restores exact bubble');
+  assert.ok(!appJs.includes("? 'Image check' : 'Question'"), 'no generic history label');
+  const { userHistoryName } = await import('../functions/api/chat.js');
+  assert.equal(userHistoryName('Why is checkout broken?'), 'Why is checkout broken?');
+  assert.equal(userHistoryName('Check this UI', 'IMG_7282.webp'), 'IMG_7282.webp');
+  assert.equal(userHistoryName('Check this dashboard', 'IMG_7282.webp'), 'Check this dashboard');
+  assert.equal(userHistoryName('[User interrupted the previous check to send this now. Prioritise this message.]\n\nCheck nav'), 'Check nav');
   console.log('verdict format validation tests passed');
 }

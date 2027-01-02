@@ -214,7 +214,7 @@ const Transport = {
       return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
     } catch { return null; }
   },
-  async *checkLive(payload, signal) {
+  async *checkLive(payload, signal, user = null) {
     // Local result cache: same screen, same question, same model
     // ceiling returns the stored verdict, no network, no model.
     const key = await this.cacheKey(payload);
@@ -243,7 +243,7 @@ const Transport = {
       return ev;
     };
     try {
-      for await (const ev of this.checkJob(payload, signal)) yield capture(ev);
+      for await (const ev of this.checkJob(payload, signal, user)) yield capture(ev);
     } finally {
       if (key && finalVerdict) {
         Persistence.saveCacheEntry(key, { verdict: finalVerdict, historyName: finalName });
@@ -260,7 +260,7 @@ const Transport = {
       || /iPhone|iPad|iPod/.test(navigator.userAgent)
       || (navigator.maxTouchPoints > 1 && /Macintosh/.test(navigator.userAgent));
   },
-  async *checkJob(payload, signal) {
+  async *checkJob(payload, signal, user = null) {
     if (!this.backgroundProne()) { yield* this.checkDirect(payload, signal); return; }
     let id = null;
     try {
@@ -270,9 +270,9 @@ const Transport = {
       if (res.ok) id = (await res.json()).id;
     } catch (err) { if (err && err.name === 'AbortError') throw err; }
     if (!id) { yield* this.checkDirect(payload, signal); return; }
-    const name = payload.attachments?.length ? 'Image check' : 'Question';
-    Persistence.saveJob({ id, name, at: Date.now() });
-    yield { type: 'job', id, name };
+    const name = userDisplayName(user, payload.attachments?.[0]?.name);
+    Persistence.saveJob({ id, name, at: Date.now(), user });
+    yield { type: 'job', id, name, user };
     yield { type: 'status', label: 'Running in background',
       detail: 'Safe to leave Safari. History restores this check.' };
     yield* this.pollJob(id, signal);
@@ -864,6 +864,46 @@ const slimVerdict = v => ({ decision: v.decision, focal: v.focal, reasoning: v.r
   proof: v.proof || [], scope_note: v.scope_note || '',
   dissection: v.dissection ? { keep: v.dissection.keep || [], fix: v.dissection.fix || [] } : null });
 
+/* Original user message, saved with history and the background job
+   so restore shows the exact bubble the user sent, never a generic
+   'Question' / 'Image check' label. Images keep filename, mime and
+   original dimensions plus a small thumbnail (bubble renders 240px
+   wide, 480 covers retina); the full image is not stored. */
+async function thumbnail(dataUrl) {
+  try {
+    const img = new Image();
+    await new Promise((resolve, reject) => { img.onload = resolve; img.onerror = reject; img.src = dataUrl; });
+    const scale = Math.min(1, 480 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(img.naturalWidth * scale));
+    c.height = Math.max(1, Math.round(img.naturalHeight * scale));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const thumb = c.toDataURL('image/jpeg', 0.72);
+    return thumb.length <= 160000 ? thumb : null;
+  } catch { return null; }
+}
+async function buildUserMeta(text, usable = []) {
+  const attachments = [];
+  for (const a of usable) {
+    if (a.kind === 'image') attachments.push({ kind: 'image', name: a.name, mime: a.mime,
+      width: a.width || 0, height: a.height || 0, thumb: await thumbnail(a.dataUrl) });
+    else if (a.kind === 'code') attachments.push({ kind: 'code', name: a.name, size: a.size || 0 });
+  }
+  return { text, attachments };
+}
+// History row label: the user's own words; filename only when the
+// text is the default upload prompt.
+const userDisplayName = (user, fallback) => {
+  const text = String(user?.text || '').trim();
+  if (text && text !== 'Check this UI') return text.replace(/\s+/g, ' ').slice(0, 80);
+  return user?.attachments?.[0]?.name || text || fallback || 'Check';
+};
+// Rebuild Render.user attachments from saved meta, exact bubble.
+const restoreAttachments = user => (user?.attachments || []).map(a =>
+  a.kind === 'image'
+    ? { kind: 'image', name: a.name, mime: a.mime, width: a.width, height: a.height, dataUrl: a.thumb }
+    : { kind: 'code', name: a.name }).filter(a => a.kind !== 'image' || a.dataUrl);
+
 /* ---------- 8. Controller layer ---------- */
 const Controller = {
   seq: 0,
@@ -887,7 +927,7 @@ const Controller = {
         if (ev.type === 'job') {
           if (run) run.jobId = ev.id;
           const rest = Store.state.history.filter(h => h.decision !== 'RUNNING');
-          const history = [{ name: ev.name || 'Check', decision: 'RUNNING', at: Date.now(), jobId: ev.id }, ...rest];
+          const history = [{ name: ev.name || userDisplayName(run?.user), decision: 'RUNNING', at: Date.now(), jobId: ev.id, user: ev.user || run?.user || null }, ...rest];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
         if (ev.type === 'status') {
@@ -911,7 +951,7 @@ const Controller = {
         if (ev.type === 'critique') {
           // Verdict now, repair updates the same card when it lands.
           Render.verdict(ev.verdict, beforeImg);
-          const history = [{ name: ev.historyName, decision: ev.verdict.decision, at: Date.now(), verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
+          const history = [{ name: userDisplayName(run?.user, ev.historyName), decision: ev.verdict.decision, at: Date.now(), user: run?.user || null, verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
         if (ev.type === 'repair') {
@@ -921,7 +961,7 @@ const Controller = {
         if (ev.type === 'verdict') {
           await Render.thinkingDone(t);
           Render.verdict(ev.verdict, beforeImg);
-          const history = [{ name: ev.historyName, decision: ev.verdict.decision, at: Date.now(), verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
+          const history = [{ name: userDisplayName(run?.user, ev.historyName), decision: ev.verdict.decision, at: Date.now(), user: run?.user || null, verdict: slimVerdict(ev.verdict) }, ...Store.state.history.filter(h => !(run && h.jobId === run.jobId))];
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
       }
@@ -957,12 +997,13 @@ const Controller = {
     if (!latest || latest.id !== job.id) { this.pruneStaleRunning(latest?.id || null); return false; }
     if (this.resumedJobIds.has(job.id) || Store.state.busy || Store.state.current) return false;
     this.resumedJobIds.add(job.id);
-    const run = { id: 'resume', controller: new AbortController(), interrupted: false, jobId: job.id };
+    const run = { id: 'resume', controller: new AbortController(), interrupted: false, jobId: job.id, user: job.user || null };
     Store.set({ current: run });
     $('#empty').style.display = 'none';
-    Render.user(job.name || 'Check this UI');
+    if (job.user) Render.user(job.user.text, restoreAttachments(job.user));
+    else Render.user(job.name || 'Check this UI');
     const rest = Store.state.history.filter(h => h.decision !== 'RUNNING');
-    const history = [{ name: job.name || 'Check', decision: 'RUNNING', at: job.at || Date.now(), jobId: job.id }, ...rest];
+    const history = [{ name: userDisplayName(job.user, job.name), decision: 'RUNNING', at: job.at || Date.now(), jobId: job.id, user: job.user || null }, ...rest];
     Store.set({ history }); Persistence.save(history); Render.history(history);
     try {
       await this.runStream(Transport.pollJob(job.id, run.controller.signal), null, run);
@@ -980,6 +1021,8 @@ const Controller = {
     Store.set({ current: run });
     Render.queueRemove(item);
     if (!item.rendered) Render.user(item.text, item.usable);
+    item.user = item.user || await buildUserMeta(item.text, item.usable);
+    run.user = item.user;
     item.rendered = true;
     const payload = {
       model: ModelPref.current(),
@@ -990,7 +1033,7 @@ const Controller = {
     };
     const beforeImg = (item.usable.find(a => a.kind === 'image') || {}).dataUrl || null;
     try {
-      await this.runStream(Transport.checkLive(payload, run.controller.signal), beforeImg, run);
+      await this.runStream(Transport.checkLive(payload, run.controller.signal, item.user), beforeImg, run);
     } finally {
       if (Store.state.current === run) Store.set({ current: null });
       const next = Store.state.injectNext || Store.state.queue.shift() || null;
@@ -1071,7 +1114,8 @@ const Controller = {
   async sample(kind) {
     if (Store.state.busy) return;
     Render.user(Domain.samples[kind].userText);
-    const run = { id: 'sample', controller: new AbortController() };
+    const run = { id: 'sample', controller: new AbortController(),
+      user: { text: Domain.samples[kind].userText, attachments: [] } };
     Store.set({ current: run });
     try { await this.runStream(Transport.checkSample(kind), null, run); }
     finally {
@@ -1177,8 +1221,9 @@ Bus.on('close-history', () => setDrawer(false));
 Bus.on('open-history-item', a => {
   const h = Store.state.history[+a.index]; if (!h) return;
   setDrawer(false);
-  if (h.decision === 'RUNNING' && h.jobId) { Controller.resumeJob({ id: h.jobId, name: h.name, at: h.at }); return; }
+  if (h.decision === 'RUNNING' && h.jobId) { Controller.resumeJob({ id: h.jobId, name: h.name, at: h.at, user: h.user || Persistence.loadJob()?.user || null }); return; }
   $('#empty').style.display = 'none';
+  if (h.user) Render.user(h.user.text, restoreAttachments(h.user));
   const v = h.verdict || {};
   const cls = h.decision === 'FAIL' ? 'fail' : h.decision === 'PASS' ? 'pass' : 'esc';
   const d = v.dissection || {};
