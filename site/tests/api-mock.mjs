@@ -630,14 +630,19 @@ console.log('server job tests passed');
   // Landing slop gate: glow shadow, nested boxes, small print (rule 34).
   assert.ok(gatesForContext(landing).includes('landing-slop'));
   assert.ok(!gatesForContext(dash).includes('landing-slop'));
-  const slopLanding = '<main data-viewport="1440x900"><style>.card{background:#fff;box-shadow:0 32px 64px rgba(109,40,168,.12)}.step{background:#faf6ef;border-radius:16px}</style><div class="card"><div class="step">Day 7</div><div class="step">Day 14</div><div class="step">Paid</div></div><p class="terms">Free for 14 days. Confirm price.</p></main>';
+  const slopLanding = '<main data-viewport="1440x900"><style>.card{background:#fff;box-shadow:0 32px 64px rgba(109,40,168,.12)}.step{background:#faf6ef;border-radius:16px;padding:12px}</style><div class="card"><div class="step">Day 7</div><div class="step">Day 14</div><div class="step">Paid</div></div><p class="terms">Free for 14 days. Confirm price.</p></main>';
   const slopHits = checkRepairDeterministic(slopLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing).join('\n');
-  assert.ok(slopHits.includes('shadow/glow'), slopHits);
-  assert.ok(slopHits.includes('nested mini-boxes'), slopHits);
-  assert.ok(slopHits.includes('small-print'), slopHits);
+  assert.ok(slopHits.includes('depth budget'), slopHits);
+  assert.ok(slopHits.includes('container budget'), slopHits);
+  assert.ok(slopHits.includes('reassurance budget'), slopHits);
   const flatLanding = '<main data-viewport="1440x900"><style>.card{background:#fff;border:1px solid #e3d5ee;box-shadow:none}.a{color:#6d28a8}</style><h1>Late invoices, chased for you.</h1><div class="card"><p>Day 7 gentle reminder. Paid, chasing stops.</p></div></main>';
   assert.ok(!checkRepairDeterministic(flatLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing).join('\n').includes('Landing slop'));
-  assert.ok(assembleRescorePrompt(landing).includes('nested mini-boxes'));
+  // Rule 34 budgets: exemptions are content, not loopholes.
+  const exemptLanding = '<main data-viewport="1440x900"><style>.card{background:#fff;border:1px solid #e3d5ee;box-shadow:none}.a{color:#6d28a8}:focus-visible{box-shadow:0 0 0 3px #6d28a8}.menu{box-shadow:var(--shadow-menu)}.chip{background:#f2f2f5;border-radius:999px;padding:4px 10px}</style><div class="card"><span class="chip">Paid</span><span class="chip">Due</span><span class="chip">Overdue</span></div><table><tr><td>\u2713</td><td>\u2713</td></tr></table><footer><p class="terms">Legal terms.</p></footer></main>';
+  assert.ok(!checkRepairDeterministic(exemptLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing).join('\n').includes('budget'));
+  const gradLanding = '<main data-viewport="1440x900"><style>.primary{background:linear-gradient(90deg,#6d28a8,#2563eb)}h1{background:linear-gradient(90deg,#6d28a8,#2563eb);background-clip:text}</style><h1>Hi</h1></main>';
+  assert.ok(checkRepairDeterministic(gradLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing).join('\n').includes('chrome budget'));
+  assert.ok(assembleRescorePrompt(landing).includes('container budget'));
   assert.ok(assembleRescorePrompt(dash).includes('report copy'));
   assert.ok(!assembleRescorePrompt(landing).includes('report copy'));
   // Gate triggers in action: report copy only dashboard, dvh only mobile.

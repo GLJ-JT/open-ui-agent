@@ -656,27 +656,49 @@ export const GATE_REGISTRY = [
     return out;
   } },
   { id: 'landing-slop', rules: [34], run: ({ src, text }) => {
-    // Joe 2027-01-02, Duebird: glow shadow, four small boxes inside
-    // the card, small text under the button. All three are AI slop.
+    // Rule 34 surface budgets, synthesised 2027-01-02 from upstream
+    // mechanisms (see standard Sources): depth, container,
+    // reassurance. Gate measures edges only; judgement stays LLM.
     const out = [];
-    for (const m of src.matchAll(/box-shadow\s*:\s*([^;}]+)/gi)) {
-      if (!/^none$/i.test(m[1].trim()))
-        out.push('Landing slop: shadow/glow on a landing surface. Product visual is flat, hairline edge only, box-shadow:none; a brand-tinted blur is slop, not brand (rule 34).');
+    // CSS rules with selectors, so focus rings and floating tokens
+    // are exempt while static-surface shadow is not.
+    const cssRules = [...src.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .map(m => ({ sel: m[1].trim(), body: m[2] }));
+    for (const { sel, body } of cssRules) {
+      const sh = body.match(/box-shadow\s*:\s*([^;}]+)/i);
+      if (sh && !/^none$/i.test(sh[1].trim())
+          && !/var\(\s*--shadow-/i.test(sh[1])
+          && !/:focus/i.test(sel)
+          && !/^\s*inset\b[^,]*$/i.test(sh[1].trim()))
+        out.push('Landing depth budget: shadow/glow on a static landing surface. One separation only, hairline or surface step, box-shadow:none; layered tokens are for genuinely floating layers, coloured blur is glow (rule 34).');
+      if (/background(?:-clip)?\s*:[^;}]*text/i.test(body) && /gradient/i.test(body))
+        out.push('Landing chrome budget: gradient text. Chrome stays solid; gradient belongs to content or material, never headline text (rule 34).');
+      if (/(primary|cta|btn)/i.test(sel) && /background[^;}]*gradient/i.test(body))
+        out.push('Landing chrome budget: gradient primary action. Solid brand colour carries the action; gradient spends it on atmosphere (rule 34).');
     }
-    // Nested mini-boxes: 3+ repeated step/tile/mini elements whose
-    // class is given a filled, rounded box in CSS.
+    // Container budget: 3+ repeated elements, any class name, given
+    // a filled rounded padded box. Real controls and real-state
+    // chips are content, exempt by class vocabulary.
     const counts = {};
     for (const m of src.matchAll(/class\s*=\s*["']([^"']+)["']/gi))
       for (const c of m[1].split(/\s+/)) counts[c] = (counts[c] || 0) + 1;
     for (const [cls, n] of Object.entries(counts)) {
-      if (n < 3 || !/(step|tile|mini|feature-card|stat-box)/i.test(cls)) continue;
-      const rule = src.match(new RegExp('\\.' + cls + '\\s*\\{([^}]*)\\}'));
-      if (rule && /background/.test(rule[1]) && /border-radius/.test(rule[1]))
-        out.push(`Landing slop: nested mini-boxes (.${cls} x${n}) inside the product visual. One surface; sequence and proof in plain text, size and spacing (rule 34).`);
+      if (n < 3 || /(btn|button|chip|badge|tag|pill|avatar|logo|mark|input|field|tab|nav|link)/i.test(cls)) continue;
+      const rule = cssRules.find(r => new RegExp('(^|[\\s,>+~])\\.' + cls + '($|[\\s,>+~:{])').test(r.sel));
+      if (rule && /background/.test(rule.body) && /border-radius/.test(rule.body) && /padding/.test(rule.body))
+        out.push(`Landing container budget: nested mini-boxes (.${cls} x${n}). One card surface per visual; sequence and proof in type, lightness and spacing, at most a hairline divider (rule 34).`);
     }
-    if (/[\u2713\u2714]/.test(text) || /class\s*=\s*["'][^"']*\b(terms|smallprint|small-print|microcopy|tick-list|checklist)\b/i.test(src))
-      out.push('Landing slop: tick list or small-print microcopy under the primary action. Terms live in the button label or pricing; missing price is flagged in the verdict, not as disclaimer text under the CTA (rule 34).');
-    return out;
+    // Reassurance budget: tick rows outside pricing tables, and
+    // small-print classes outside the footer. One plain true
+    // sentence with the action is judgement, not gated.
+    const noTable = src.replace(/<table[\s\S]*?<\/table>/gi, ' ')
+      .replace(/<section[^>]*(?:id|class)\s*=\s*["'][^"']*pricing[^"']*["'][\s\S]*?<\/section>/gi, ' ');
+    const ticks = (noTable.match(/[\u2713\u2714]/g) || []).length;
+    const noFooter = src.replace(/<footer[\s\S]*?<\/footer>/gi, ' ');
+    if (ticks >= 2 || (ticks >= 1 && /class\s*=\s*["'][^"']*\b(terms|smallprint|small-print|microcopy|tick-list|checklist|reassurance)\b/i.test(noFooter))
+        || /class\s*=\s*["'][^"']*\b(terms|smallprint|small-print|microcopy|tick-list|checklist)\b/i.test(noFooter))
+      out.push('Landing reassurance budget: tick list or small-print microcopy stacked under the primary action. Terms live in the button label or pricing; at most one plain true sentence, no tick repeating it; missing price is flagged in the verdict (rule 34).');
+    return [...new Set(out)];
   } },
   { id: 'contrast', rules: [8], separate: true, run: ({ src }) => checkFixContrast(src).failures },
 ];

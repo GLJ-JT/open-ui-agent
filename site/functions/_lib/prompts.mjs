@@ -122,7 +122,7 @@ const RESCORE_CRITICALS = {
   'report-copy': 'report copy (analysis sentences, validation essay, verdict banner, paragraph over 12 words)',
   'landing-brand': 'greyscale landing repair, no brand colour, benefit headline weaker than decoration',
   'landing-claims': 'unsubstantiated proof, numbers without label/period/basis, trial terms hidden',
-  'landing-slop': 'glow or coloured shadow behind the product visual, nested mini-boxes inside it, tick list or small-print terms under the primary action',
+  'landing-slop': 'depth budget (static shadow/glow, gradient text or primary), container budget (repeated filled rounded mini-boxes), reassurance budget (tick row or small print stacked under the primary)',
   'invented-status': 'invented threshold, status word, baseline or ranking not in inventory, invented content',
   'workbench-weights': 'workbench weight shouting (600 beyond one main figure, or 700/800 in a dashboard), main chart under two thirds width or neighbour a second equal chart',
   'dvh': 'dvh-sized interactive element or layout shift on mobile',
