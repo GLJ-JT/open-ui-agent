@@ -13,7 +13,8 @@
 // (synthesis, repair) start on Helium. Key is the
 // OPEN_UI_AGENT Worker secret on this isolated project, server-side only, never sent to browser.
 // Second provider (2027-01-02): free GLM Flash on Z.ai, optional
-// ZAI_API_KEY secret, attempted only after the Gemini chain is
+// OPEN_UI_AGENT_GLM secret (ZAI_API_KEY also read), attempted only
+// after the Gemini chain is
 // busy/quota, or alone when GLM is picked in the model selector.
 //
 // Learning loop: shared feedback episodes live in KV (feedback.js).
@@ -157,7 +158,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   const preferModel = resolveModelPreference(body?.model);
-  const glmKey = String(env.ZAI_API_KEY || '').trim() || null;
+  const glmKey = String(env.OPEN_UI_AGENT_GLM || env.ZAI_API_KEY || '').trim() || null;
   const hasGeminiKey = Boolean(String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim());
   const firstModelLabel = (preferModel === GLM_PICK || !hasGeminiKey)
     ? MODEL_LABEL[GLM_PICK]

@@ -114,7 +114,7 @@ Or from this folder directly: `npx wrangler deploy`.
    key) and `LEARNING_ADMIN_KEY` (long password Joe chooses), both
    Encrypt. Or `npx wrangler secret put OPEN_UI_AGENT` and
    `npx wrangler secret put LEARNING_ADMIN_KEY`.
-   Optional second provider: `ZAI_API_KEY` (free GLM Flash on
+   Optional second provider: `OPEN_UI_AGENT_GLM` (free GLM Flash on
    z.ai) is tried only after the Gemini chain is busy/quota, or
    alone when GLM is picked in the model selector. Without it,
    behaviour is Gemini only.

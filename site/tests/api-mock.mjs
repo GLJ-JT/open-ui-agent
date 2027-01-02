@@ -799,7 +799,7 @@ console.log('rule registry trigger/gate/eval tests passed');
 
 // GLM fallback (2027-01-02): second provider, free Flash only.
 // Attempted after a busy/quota Gemini chain, never after shape
-// failures, never without ZAI_API_KEY. Picking GLM means GLM only:
+// failures, never without OPEN_UI_AGENT_GLM. Picking GLM means GLM only:
 // vision model with an image part, text model without.
 {
   const { stageQueue, glmModelForParts, GLM_ENDPOINT } =
@@ -892,7 +892,7 @@ console.log('rule registry trigger/gate/eval tests passed');
     await assert.rejects(callStage({ apiKey: 'test', glmKey: null,
       parts: [{ text: 'x' }], system: 's', status: () => {},
       label: 'Judging the UI', preferModel: 'glm', stageKind: 'critique' }),
-      /ZAI_API_KEY/);
+      /OPEN_UI_AGENT_GLM/);
     assert.equal(anyCalls, 0);
   } finally { globalThis.fetch = rf; }
   console.log('glm fallback tests passed');

@@ -3,7 +3,8 @@
 // paid Gemini activity forever, 2026-12-31).
 // Second provider (2027-01-02): GLM free Flash models on Z.ai are the
 // fallback after the whole Gemini chain is busy/quota, and a picker
-// choice of their own. Key is the optional ZAI_API_KEY Worker secret,
+// choice of their own. Key is the optional OPEN_UI_AGENT_GLM Worker
+// secret (ZAI_API_KEY also read),
 // server-side only; without it GLM is never attempted. Free only:
 // glm-4.6v-flash (vision) and glm-4.7-flash (text), never a paid GLM.
 import { FREE_THINKING_MODELS, FREE_MODEL_LABEL } from './learning.mjs';

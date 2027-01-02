@@ -12,7 +12,7 @@
 //
 // Secrets (wrangler secret put, never in repo):
 //   OPEN_UI_AGENT       Gemini API key
-//   ZAI_API_KEY         optional, free GLM Flash fallback after a
+//   OPEN_UI_AGENT_GLM   optional, free GLM Flash fallback after a
 //                       busy/quota Gemini chain
 //   LEARNING_ADMIN_KEY  only needed for the manual HTTP trigger
 // Paid Gemini is blocked forever; FREE_THINKING_MODELS is the allowlist.
@@ -27,7 +27,7 @@ import { shouldReflect, reflectionPrompt, parseReflection, evalPrompt } from '..
 // No artificial model time cap (Joe, 2027-01-02): wait for Gemini.
 async function callGemini(env, prompt, fetchImpl) {
   const apiKey = String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim();
-  const glmKey = String(env.ZAI_API_KEY || '').trim();
+  const glmKey = String(env.OPEN_UI_AGENT_GLM || env.ZAI_API_KEY || '').trim();
   if (!apiKey && !glmKey) throw new Error('OPEN_UI_AGENT secret not set on worker');
   let lastErr = null;
   let geminiBusyOnly = Boolean(apiKey);

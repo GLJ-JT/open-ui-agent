@@ -153,7 +153,7 @@ export async function callStage({apiKey,glmKey=null,parts,system,status,label,ma
   const order = stageQueue(stageKind, preferModel, startModel, { apiKey, glmKey });
   if (!order.length) {
     throw Object.assign(new Error(preferModel === GLM_PICK
-      ? 'GLM is not configured on this Worker (ZAI_API_KEY secret missing)'
+      ? 'GLM is not configured on this Worker (OPEN_UI_AGENT_GLM secret missing)'
       : 'No model provider is configured on this Worker'),
       { status: 503, stageLabel: label, modelLabel: MODEL_LABEL[preferModel] || 'Free model' });
   }
@@ -262,7 +262,7 @@ export async function buildRepair({ apiKey, glmKey = null, verdict, codeText, st
     verdict.fix_html = '';
     verdict.repair_status = 'failed';
     verdict.repair_failures = [preferModel === GLM_PICK
-      ? 'GLM is not configured on this Worker (ZAI_API_KEY secret missing)'
+      ? 'GLM is not configured on this Worker (OPEN_UI_AGENT_GLM secret missing)'
       : 'No model provider is configured on this Worker'];
     status('checking', 'Repair failed its own check',
       'No repair shown for approval. Try repair again.');
