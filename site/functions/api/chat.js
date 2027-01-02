@@ -64,6 +64,20 @@ const rateBuckets = new Map();
 
 const FREE_MODELS = FREE_THINKING_MODELS;
 const MODEL_LABEL = FREE_MODEL_LABEL;
+// Model selection, same method as JoeGPT selector, but respected here:
+// 'auto' (or anything invalid) is best free model first; a picked free
+// model goes first in every stage, then the rest of the chain falls
+// back in best-first order on busy, error or timeout. Paid models are
+// never in the allowlist, so a client can never select one.
+export function resolveModelPreference(value) {
+  const id = String(value || '').trim();
+  return FREE_MODELS.includes(id) ? id : null;
+}
+export function modelOrder(preferModel) {
+  return preferModel && FREE_MODELS.includes(preferModel)
+    ? [preferModel, ...FREE_MODELS.filter((m) => m !== preferModel)]
+    : [...FREE_MODELS];
+}
 // Critique deadline: Helium gets the longest window, later models keep
 // a guaranteed slice so a hung best model cannot eat every fallback.
 // Caps sum to the total; fast busy errors hand their slice onward.
@@ -637,8 +651,7 @@ export function sanitizeDissection(d) {
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
 export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,caps=[24000,16000,11000,14000],totalMs=60000,validate=null,coerce=null,preferModel=null}) {
-  const order = preferModel && FREE_MODELS.includes(preferModel)
-    ? [preferModel, ...FREE_MODELS.filter((m) => m !== preferModel)] : FREE_MODELS;
+  const order = modelOrder(preferModel);
   // Stage budget: slices proportional to caps, sum to totalMs, so the
   // last model (Flash-Lite) always keeps a guaranteed slice and one
   // hung/invalid model can never eat the whole stage. Fast failures
@@ -679,7 +692,7 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
 // worst case is repair_status 'timeout' at the limit, never forever.
 // The After must pass the critique it answers before Approve exists.
 // If it cannot, no fake simplified After is shown.
-async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
+async function buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel = null }) {
   const totalMs = cappedMs(env?.OPEN_UI_REPAIR_TOTAL_MS, REPAIR_TOTAL_MS, 1000);
   const modelMs = cappedMs(env?.OPEN_UI_REPAIR_MODEL_MS, REPAIR_MODEL_TIMEOUT_MS, 500);
   const heartbeatMs = cappedMs(env?.OPEN_UI_REPAIR_HEARTBEAT_MS, REPAIR_HEARTBEAT_MS, 250);
@@ -690,7 +703,8 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
   // Relative floors so shortened test budgets behave like production.
   const minCallMs = Math.min(3000, Math.max(250, totalMs * 0.05));
   const rebuildFloorMs = Math.min(15000, totalMs * 0.2);
-  let currentRepairModel = FREE_MODELS[0];
+  const repairOrder = modelOrder(preferModel);
+  let currentRepairModel = repairOrder[0];
   const heartbeat = setInterval(() => {
     try {
       emit({
@@ -702,7 +716,7 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
     } catch { /* stream closed */ }
   }, heartbeatMs);
   try {
-    status('preparing', `Building repair with ${MODEL_LABEL[FREE_MODELS[0]]}`,
+    status('preparing', `Building repair with ${MODEL_LABEL[repairOrder[0]]}`,
       `Same layout and content, only the failing parts change. Stops at ${limitS}s.`);
     const repairBrief = [
       `Scope: ${verdict.scope}. ${verdict.scope_note}`,
@@ -724,20 +738,20 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
           failures.map((f) => `- ${f}`).join('\n') +
           '\nRebuild the same screen fixing exactly these pairs. Dark surfaces need --text #ffffff or #f5f5f7, --muted #c7c7cc or lighter, every element explicit token colour.';
       let candidate = '';
-      for (let modelIndex = 0; modelIndex < FREE_MODELS.length; modelIndex++) {
-        const model = FREE_MODELS[modelIndex];
+      for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
+        const model = repairOrder[modelIndex];
         if (remaining() <= minCallMs) { timedOut = true; break; }
         // Reserve a slice for every later fallback: a hung Helium may
         // use its cap, never the whole budget. Slices scale down with
         // shortened test budgets.
         const scale = Math.min(1, totalMs / REPAIR_TOTAL_MS);
-        const cap = Math.min(modelMs, Math.max(minCallMs, REPAIR_MODEL_CAPS_MS[modelIndex] * scale));
-        const reserve = REPAIR_MODEL_CAPS_MS.slice(modelIndex + 1)
-          .reduce((a, b) => a + b * scale, 0);
+        const cap = Math.min(modelMs, Math.max(minCallMs, REPAIR_MODEL_CAPS_MS[FREE_MODELS.indexOf(model)] * scale));
+        const reserve = repairOrder.slice(modelIndex + 1)
+          .reduce((a, m) => a + REPAIR_MODEL_CAPS_MS[FREE_MODELS.indexOf(m)] * scale, 0);
         const timeoutMs = Math.min(cap, remaining() - reserve);
         if (timeoutMs < minCallMs) continue;
         currentRepairModel = model;
-        if (attempt > 0 || model !== FREE_MODELS[0]) {
+        if (attempt > 0 || model !== repairOrder[0]) {
           status('preparing',
             attempt > 0 ? `Rebuilding repair with ${MODEL_LABEL[model]}` : `Building repair with ${MODEL_LABEL[model]}`,
             attempt > 0 ? 'Fixing the exact unreadable pairs'
@@ -852,6 +866,8 @@ export async function onRequestPost({ request, env }) {
     return jsonError(400, 'Please send a valid message.');
   }
 
+  const preferModel = resolveModelPreference(body?.model);
+  const firstModelLabel = MODEL_LABEL[preferModel || FREE_MODELS[0]];
   const message = String(body?.message || 'Check this UI').trim().slice(0, MAX_MESSAGE_CHARS)
     || 'Check this UI';
   const attachments = Array.isArray(body?.attachments) ? body.attachments.slice(0, 4) : [];
@@ -919,7 +935,7 @@ export async function onRequestPost({ request, env }) {
           verdict.model = String(body.verdict.model || '').slice(0, 40) || undefined;
           verdict.prompt_version = promptVersion;
           verdict.rule_packs = rulePacks.map((p) => p.id);
-          await buildRepair({ apiKey, verdict, codeText, status, emit, env });
+          await buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel });
           emit({ type: 'repair', verdict, historyName: 'Repair retry' });
           emit({ type: 'done' });
           return;
@@ -937,7 +953,7 @@ export async function onRequestPost({ request, env }) {
           : `Scope hint: ${scopeHint}. Judge this ${scopeHint.toLowerCase()} screen only. Other screens were not submitted, do not judge or fail them.`;
         if (imagePart) {
           status('measuring', 'Measuring image', `Scope ${scopeHint.toLowerCase()}, hierarchy and primary actions`);
-          status('judging', `Judging the UI with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking, predicted gaze, decision and doubt');
+          status('judging', `Judging the UI with ${firstModelLabel}`, 'LLM thinking, predicted gaze, decision and doubt');
           input = [
             { text: `User question: ${message}\n${scopeLine}\nJudge this UI screen as a first time visitor on a phone. Transcribe visible labels exactly in your evidence. Do not invent contrast numbers you cannot measure; describe unreadable text plainly.` },
             imagePart,
@@ -947,11 +963,11 @@ export async function onRequestPost({ request, env }) {
           const scan = scanCode(codeText);
           status('measuring', 'Measuring code',
             `${scan.lines} lines, ${scan.buttons} button-like elements, ${scan.tiny_fonts} tiny fonts, ${scan.shadows} shadows${scan.dirty_shadows ? `, ${scan.dirty_shadows} dirty single-layer` : ''}`);
-          status('judging', `Judging the UI with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking, predicted gaze, decision and doubt');
+          status('judging', `Judging the UI with ${firstModelLabel}`, 'LLM thinking, predicted gaze, decision and doubt');
           input = [{ text: `User question: ${message}\n${scopeLine}\nMeasured code facts, trust these numbers: ${JSON.stringify(scan)}\nJudge this UI code as a first time visitor.\n\nCODE:\n${codeText.slice(0, 60000)}` }];
           historyName = String(codeFiles[0]?.name || 'Code check').slice(0, 60);
         } else {
-          status('judging', `Judging the question with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking, no attachment to measure');
+          status('judging', `Judging the question with ${firstModelLabel}`, 'LLM thinking, no attachment to measure');
           input = [{ text: `User asks about their UI, no image or code attached: ${message}\nAnswer plainly and helpfully. If a screen is needed to judge, say what to upload. Use decision ESCALATE, proof empty, evidence empty, fix fields empty.` }];
           historyName = 'Question';
         }
@@ -976,12 +992,12 @@ export async function onRequestPost({ request, env }) {
               :/compliance|factory|quota|regulation/.test(hintText)?'compliance operations dashboard'
               :'business operations dashboard';
             status('judging','Writing blinded product brief','Parallel pocket, separate context, no UI or copy seen');
-            const briefPromise = callStage({apiKey,status,label:'Writing blinded brief',
+            const briefPromise = callStage({apiKey,status,preferModel,label:'Writing blinded brief',
               parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
               system:BLINDED_BRIEF_SHAPE, maxTokens:1000, caps:[14000,10000,7000,9000], totalMs:35000,
               validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)})
               .then((r)=>({r}),(error)=>({error}));
-            const invStage = await callStage({apiKey,status,label:'Reading sections',
+            const invStage = await callStage({apiKey,status,preferModel,label:'Reading sections',
               parts:input, system:INVENTORY_SHAPE, maxTokens:1600,
               caps:[20000,14000,9000,12000], totalMs:50000,
               coerce:coerceInventoryStage});
@@ -995,7 +1011,7 @@ export async function onRequestPost({ request, env }) {
             if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
             status('judging','Synthesising data and context','Ideal outcome, predicted gaze journey, score breakdown');
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
-            const synth = await callStage({apiKey,status,label:'Synthesising verdict',
+            const synth = await callStage({apiKey,status,preferModel,label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
               system:synthSystem, maxTokens:3000, caps:[24000,16000,11000,14000], totalMs:60000,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
@@ -1019,7 +1035,7 @@ export async function onRequestPost({ request, env }) {
             verdict.model = MODEL_LABEL[synth.model];
             status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
           } else {
-            const stage = await callStage({apiKey,status,label:'Judging the question',
+            const stage = await callStage({apiKey,status,preferModel,label:'Judging the question',
               parts:input, system:systemInstruction, maxTokens:2500,totalMs:60000,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(stage.json), scopeHint);
@@ -1034,7 +1050,7 @@ export async function onRequestPost({ request, env }) {
           if ((imagePart || codeText) && !verdict) {
             try {
               status('judging','Dissection unavailable, judging directly','Critique first, no fake dissection');
-              const fb = await callStage({apiKey,status,label:'Judging the UI',
+              const fb = await callStage({apiKey,status,preferModel,label:'Judging the UI',
                 parts:input, system:systemInstruction, maxTokens:2500,
                 caps:[16000,12000,8000,10000], totalMs:40000,
                 validate:(j)=>Boolean(j?.decision&&j?.focal)});
@@ -1053,7 +1069,7 @@ export async function onRequestPost({ request, env }) {
           // rerun repair only, without re-judging the screen.
           emit({ type: 'critique', historyName,
             verdict: { ...verdict, fix_html: '', repair_status: 'building' } });
-          await buildRepair({ apiKey, verdict, codeText, status, emit, env });
+          await buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel });
           emit({ type: 'repair', verdict, historyName });
         } else if (verdict) {
           emit({ type: 'verdict', verdict, historyName });

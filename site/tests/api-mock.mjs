@@ -151,3 +151,34 @@ try {
   assert.ok(Date.now() - t0 < 5000, 'shape failures must not burn budget');
 } finally { globalThis.fetch = realFetch; }
 console.log('dissection timeout tests passed');
+
+// Model selection: auto/invalid = best first, picked free model first
+// then fallback chain, paid/unknown can never be selected.
+const { resolveModelPreference, modelOrder } =
+  await import('../functions/api/chat.js');
+assert.equal(resolveModelPreference('auto'), null);
+assert.equal(resolveModelPreference(''), null);
+assert.equal(resolveModelPreference('gemini-3.5-flash-lite'), 'gemini-3.5-flash-lite');
+assert.equal(resolveModelPreference('some-paid-model'), null);
+assert.deepEqual(modelOrder(null),
+  ['gemini-helium','gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']);
+assert.deepEqual(modelOrder('gemini-3.8-flash'),
+  ['gemini-3.8-flash','gemini-helium','gemini-4-hydrogen','gemini-3.5-flash-lite']);
+// Selected model is actually called first, label names it.
+{
+  const urls = []; const labels = [];
+  const rf = globalThis.fetch;
+  globalThis.fetch = async (url) => { urls.push(String(url));
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"decision":"PASS","focal":"ok"}'}]}}]}),
+      {status:200, headers:{'content-type':'application/json'}}); };
+  try {
+    const st = await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+      status:(s,l)=>labels.push(l), label:'Judging the UI',
+      preferModel: resolveModelPreference('gemini-3.5-flash-lite'),
+      validate:(j)=>Boolean(j?.decision)});
+    assert.equal(st.model, 'gemini-3.5-flash-lite');
+    assert.ok(urls[0].includes('gemini-3.5-flash-lite'));
+    assert.ok(labels[0].includes('Flash-Lite'));
+  } finally { globalThis.fetch = rf; }
+}
+console.log('model selection tests passed');
