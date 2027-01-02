@@ -9,8 +9,7 @@ Expected URL:
 (the subdomain is whatever Cloudflare assigned the account; a custom
 domain can be attached later without code changes).
 
-The portfolio copy at joetao.me/open-ui-agent stays live until this
-site is verified, then the portfolio only links here.
+Portfolio temp copy removed. This Worker is the only Open UI Agent site.
 
 ## Routes
 
@@ -50,8 +49,7 @@ lives in the critique prompt and impeccable rule pack
 (`functions/api/chat.js`, `functions/_lib/rule-packs.mjs`), the
 repair token contract, the code scan `dirty_shadows` count, and
 frozen eval cases `dirty-single-shadow-menu` and
-`layered-shadow-floating-only`. Canonical token values:
-joetao design system DESIGN.md section 8.
+`layered-shadow-floating-only`. Origin: `rules/joe-ui-standard.md` and `rules/tokens.json` at repo root. Origin wins every conflict. Run `node site/scripts/sync-joe-ui.mjs` after editing origin; it regenerates site shadow tokens, repair prompt lines and `rules/generated/`. Never edit generated copies.
 
 ## Deploy
 

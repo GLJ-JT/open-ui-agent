@@ -9,10 +9,13 @@
    Ink-tinted (17 17 19 = #111113), never grey, so it tints the surface below.
    Flat cards in the thread get no shadow; only floating surfaces lift. */
 :root{
+/* joe-ui:shadow:start */
 --shadow-chip:0 0 0 1px rgba(17,17,19,.05),0 1px 2px rgba(17,17,19,.04),0 2px 6px -2px rgba(17,17,19,.04),0 6px 14px -4px rgba(17,17,19,.03);
 --shadow-composer:0 0 0 1px rgba(17,17,19,.05),0 1px 2px rgba(17,17,19,.04),0 2px 6px -2px rgba(17,17,19,.035),0 6px 14px -4px rgba(17,17,19,.03),0 12px 28px -8px rgba(17,17,19,.025);
 --shadow-menu:0 0 0 1px rgba(17,17,19,.055),0 1px 2px rgba(17,17,19,.05),0 3px 6px -2px rgba(17,17,19,.045),0 6px 12px -3px rgba(17,17,19,.04),0 12px 24px -6px rgba(17,17,19,.035),0 20px 40px -12px rgba(17,17,19,.03);
---shadow-modal:0 0 0 1px rgba(17,17,19,.06),0 2px 4px rgba(17,17,19,.05),0 6px 12px -3px rgba(17,17,19,.05),0 12px 24px -6px rgba(17,17,19,.045),0 24px 48px -12px rgba(17,17,19,.04),0 40px 80px -20px rgba(17,17,19,.03)}
+--shadow-modal:0 0 0 1px rgba(17,17,19,.06),0 2px 4px rgba(17,17,19,.05),0 6px 12px -3px rgba(17,17,19,.05),0 12px 24px -6px rgba(17,17,19,.045),0 24px 48px -12px rgba(17,17,19,.04),0 40px 80px -20px rgba(17,17,19,.03);
+/* joe-ui:shadow:end */
+}
 *{box-sizing:border-box}html,body{height:100%}body{margin:0;font-family:"Plus Jakarta Sans",system-ui,sans-serif;background:#f2f2f5;color:#111113}
 button,input,textarea,select{font:inherit}button{cursor:pointer}button:focus-visible,textarea:focus-visible{outline:2px solid #111113;outline-offset:3px}
 .app{display:grid;grid-template-columns:280px 1fr;height:100svh}
