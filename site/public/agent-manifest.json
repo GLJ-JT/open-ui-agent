@@ -21,6 +21,7 @@
   "llm_router": {
     "base_url": "https://open-ui-agent.joe-tianchen-tao.workers.dev/api",
     "mock": false,
+    "publisher_funded": true,
     "note": "Publisher-funded default inference on the Worker, free models only. Optional BYOK: a visitor or peer may send its own key per request (body.byok) for any supported provider (gemini, openai, anthropic, openrouter, deepseek, qwen, mistral, xai, glm, groq, together, fireworks, moonshot, nvidia, siliconflow, cohere, custom, custom = any public OpenAI-compatible endpoint); it is used for that request only, never stored or logged, and sent only to that provider. No key is sent to peer sites."
   },
   "allowed_peers": [],

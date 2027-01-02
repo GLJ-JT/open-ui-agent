@@ -28,6 +28,14 @@
       },
       "instructions": "List only what is visible. Mark unread regions as unread, never invent values.",
       "tools": []
+    },
+    {
+      "name": "website_submit_for_review",
+      "toolbox": "website_submit_for_review"
+    },
+    {
+      "name": "website_get_standard",
+      "toolbox": "website_get_standard"
     }
   ]
 }
