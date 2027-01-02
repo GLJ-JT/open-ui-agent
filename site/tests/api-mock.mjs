@@ -1105,17 +1105,19 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appCss.includes('.primary{height:44px;border:0;border-radius:999px;background:#111113;color:#fff'), 'primary solid');
   assert.ok(!appCss.includes('margin-left:-12px'), 'no off-grid ghost indent');
   // Stats group with the focal, body reads after a clear gap; brief,
-  // gaze and score sit on one greyscale surface, not flat on the
-  // verdict body, so expanded evidence never conflicts with it.
+  // gaze and score use greyscale text, no fill, so expanded evidence
+  // stays behind the verdict body.
   assert.ok(appCss.includes('.proof{display:flex;flex-wrap:wrap;gap:8px 24px;margin:16px 0 0}'), 'stats grouped under focal');
   assert.ok(appCss.includes('.proof+.why{margin-top:24px}'), 'stats separated from body');
-  assert.ok(appCss.includes('.dmore{margin-top:20px;background:#f2f2f5;border-radius:16px;padding:4px 16px 8px}'), 'brief/gaze one greyscale group');
-  assert.ok(appCss.includes('.dmore .dsec+.dsec{margin-top:20px}'), 'brief/gaze sections spaced inside group');
+  assert.ok(appCss.includes('.dmore{margin-top:20px;color:#5b5b62}'), 'brief/gaze greyscale text, no fill');
+  assert.ok(appCss.includes('.dmore .dsec p,.dmore .dsec li,.dmore .scorerow{color:#5b5b62}'), 'brief/gaze body text greyscale');
+  assert.ok(!/\.dmore\{[^}]*background/.test(appCss), 'brief/gaze no background fill');
+  assert.ok(appCss.includes('.dmore .dsec+.dsec{margin-top:20px}'), 'brief/gaze sections spaced');
   assert.ok(appCss.includes('.previewhead{display:flex;align-items:center;gap:8px;margin-bottom:12px}'), 'verdict preview gap on 4px grid');
   assert.ok(appCss.includes('.seg{display:flex;background:#eaeaef;border-radius:999px;padding:4px}'), 'verdict seg padding on 4px grid');
   assert.ok(appCss.includes('.proof div{display:grid;grid-template-columns:64px 1fr;gap:8px;align-items:baseline}'), 'mobile stat labels share one column');
-  assert.ok(appJs.includes('<div class="keepfix ${v.decision.toLowerCase()}">'), 'keepfix carries decision for hierarchy parity');
-  assert.ok(appCss.includes('.keepfix.pass .dsec.keep li{color:#111113;font-weight:500}'), 'PASS Keep same content weight as FAIL Fix, same type and spacing');
+  assert.ok(appJs.includes('<div class="keepfix">'), 'keepfix plain, no decision weight change');
+  assert.ok(!appCss.includes('.keepfix.pass'), 'PASS Keep weight change reverted');
   assert.ok(!/\.(verdictword|focal|proof b|dsec h3)\{[^}]*font-weight:700/.test(appCss), 'no 700 in verdict type');
   console.log('verdict format validation tests passed');
 }
