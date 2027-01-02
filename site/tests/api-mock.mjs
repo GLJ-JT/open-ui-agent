@@ -265,6 +265,27 @@ assert.ok(indexHtml.includes('frameSize(scope, viewport)') && indexHtml.includes
 assert.ok(indexHtml.includes('controls show states, not live'));
 assert.ok(indexHtml.includes('Preview.register(v.fix_html, beforeImg, v.scope, v.viewport)'));
 console.log('viewport/workbench/completeness gate tests passed');
+// Epoch v3 craft + honesty synthesis (own words; unslop CC BY 4.0,
+// anti-slop MIT credited in origin rules): workbench weights,
+// main-chart dominance, density/tracking tokens, invented status.
+for (const phrase of ['weights 400 and 500 only','exactly one main figure','two thirds of content width','280-360px','tabular','Letter-spacing','--secondary','never invent thresholds'])
+  assert.ok(REPAIR_SHAPE.includes(phrase), phrase);
+for (const phrase of ['invented threshold','workbench weight','main chart under two thirds'])
+  assert.ok(RESCORE_SHAPE.toLowerCase().includes(phrase), phrase);
+// Invented status word absent from inventory is critical; the same
+// word stated by inventory (CRITICAL in goodRepair) passes above.
+assert.ok(checkRepairDeterministic(goodRepair.replace('CRITICAL','HEALTHY'), dashVerdict)
+  .join('\n').includes('Invented status'), 'invented healthy');
+// 700 in a dashboard and repeated 600 declarations are shouting.
+assert.ok(checkRepairDeterministic(goodRepair.replace('</style>','.x{font-weight:700}</style>'), dashVerdict)
+  .join('\n').includes('Workbench weight'), '700 dashboard');
+assert.ok(checkRepairDeterministic(goodRepair.replace('</style>',
+  '.a{font-weight:600}.b{font-weight:600}.c{font-weight:600}</style>'), dashVerdict)
+  .join('\n').includes('Workbench weight'), '600 repeated');
+// One 600 main figure is allowed.
+assert.deepEqual(checkRepairDeterministic(
+  goodRepair.replace('</style>','.main-figure{font-weight:600}</style>'), dashVerdict), []);
+console.log('workbench craft/honesty gate tests passed');
 
 // Retry labels distinguish failure kinds; parallel pockets are
 // independent only (inventory + blind brief), dependent stages wait.
