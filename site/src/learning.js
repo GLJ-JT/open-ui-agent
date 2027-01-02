@@ -12,21 +12,26 @@
 //
 // Secrets (wrangler secret put, never in repo):
 //   OPEN_UI_AGENT       Gemini API key
+//   ZAI_API_KEY         optional, free GLM Flash fallback after a
+//                       busy/quota Gemini chain
 //   LEARNING_ADMIN_KEY  only needed for the manual HTTP trigger
 // Paid Gemini is blocked forever; FREE_THINKING_MODELS is the allowlist.
 
 import {
   FREE_THINKING_MODELS, FREE_MODEL_LABEL, clusterCodes,
 } from '../functions/_lib/learning.mjs';
+import { GLM_ENDPOINT, GLM_TEXT_MODEL } from '../functions/_lib/models.mjs';
 import { EVAL_CASES, scoreEvalAnswer, summariseEval } from '../functions/_lib/eval-cases.mjs';
 import { shouldReflect, reflectionPrompt, parseReflection, evalPrompt } from '../functions/_lib/reflection.mjs';
 
 // No artificial model time cap (Joe, 2027-01-02): wait for Gemini.
 async function callGemini(env, prompt, fetchImpl) {
   const apiKey = String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) throw new Error('OPEN_UI_AGENT secret not set on worker');
+  const glmKey = String(env.ZAI_API_KEY || '').trim();
+  if (!apiKey && !glmKey) throw new Error('OPEN_UI_AGENT secret not set on worker');
   let lastErr = null;
-  for (const model of FREE_THINKING_MODELS) {
+  let geminiBusyOnly = Boolean(apiKey);
+  for (const model of apiKey ? FREE_THINKING_MODELS : []) {
     try {
       const res = await fetchImpl(
         `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
@@ -47,10 +52,31 @@ async function callGemini(env, prompt, fetchImpl) {
       throw { status: 502, raw: 'empty model answer' };
     } catch (err) {
       lastErr = err;
+      if (![429, 503].includes(err?.status)) geminiBusyOnly = false;
       const auth = [400, 401, 403].includes(err?.status)
         && /API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw || ''));
       if (auth) break; // only auth stops the free chain
     }
+  }
+  // GLM tail: second provider, free text Flash, only after a
+  // busy/quota Gemini chain (or alone when no Gemini key is set).
+  if (glmKey && (geminiBusyOnly || !apiKey)) {
+    const res = await fetchImpl(GLM_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${glmKey}` },
+      body: JSON.stringify({
+        model: GLM_TEXT_MODEL,
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: 1024,
+        thinking: { type: 'disabled' },
+      }),
+    });
+    const raw = await res.text();
+    if (!res.ok) throw new Error(`All free models busy or failed: GLM ${res.status}`);
+    const data = JSON.parse(raw);
+    const text = String(data?.choices?.[0]?.message?.content || '').trim();
+    if (text) return { text, model: 'GLM' };
+    throw new Error('All free models busy or failed: GLM empty answer');
   }
   throw new Error(`All free models busy or failed: ${lastErr?.status || lastErr}`);
 }

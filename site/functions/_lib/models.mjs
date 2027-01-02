@@ -1,11 +1,25 @@
 // Free model routing, busy backoff, failure labels and the Gemini
 // transport. Paid models are never in the allowlist (Joe blocked all
 // paid Gemini activity forever, 2026-12-31).
+// Second provider (2027-01-02): GLM free Flash models on Z.ai are the
+// fallback after the whole Gemini chain is busy/quota, and a picker
+// choice of their own. Key is the optional ZAI_API_KEY Worker secret,
+// server-side only; without it GLM is never attempted. Free only:
+// glm-4.6v-flash (vision) and glm-4.7-flash (text), never a paid GLM.
 import { FREE_THINKING_MODELS, FREE_MODEL_LABEL } from './learning.mjs';
 
 export const REPAIR_HEARTBEAT_MS = 10_000;
 export const FREE_MODELS = FREE_THINKING_MODELS;
-export const MODEL_LABEL = FREE_MODEL_LABEL;
+export const GLM_PICK = 'glm';
+export const GLM_VISION_MODEL = 'glm-4.6v-flash';
+export const GLM_TEXT_MODEL = 'glm-4.7-flash';
+export const GLM_ENDPOINT = 'https://api.z.ai/api/paas/v4/chat/completions';
+export const MODEL_LABEL = {
+  ...FREE_MODEL_LABEL,
+  [GLM_PICK]: 'GLM',
+  [GLM_VISION_MODEL]: 'GLM',
+  [GLM_TEXT_MODEL]: 'GLM',
+};
 // Model selection, same method as JoeGPT selector, but respected here:
 // 'auto' (or anything invalid) is best free model first. A picked free
 // model is a ceiling, not just a reordering: it goes first and every
@@ -15,11 +29,26 @@ export const MODEL_LABEL = FREE_MODEL_LABEL;
 // never in the allowlist, so a client can never select one.
 export function resolveModelPreference(value) {
   const id = String(value || '').trim();
+  if (id === GLM_PICK) return GLM_PICK;
   return FREE_MODELS.includes(id) ? id : null;
 }
 export function modelOrder(preferModel) {
+  if (preferModel === GLM_PICK) return [GLM_PICK];
   const i = FREE_MODELS.indexOf(preferModel);
   return i >= 0 ? FREE_MODELS.slice(i) : [...FREE_MODELS];
+}
+// Full attempt queue for one stage: the Gemini chain for the stage,
+// then GLM last when its key is configured. Picking GLM means GLM
+// only. No Gemini key but a GLM key means GLM only. The GLM tail is
+// only actually attempted when every Gemini attempt failed busy or
+// quota (429/503); shape/parse failures are ours or the model's
+// output, and a second provider does not fix those.
+export function stageQueue(stageKind, preferModel, startModel, { apiKey, glmKey } = {}) {
+  if (preferModel === GLM_PICK) return glmKey ? [GLM_PICK] : [];
+  if (!apiKey) return glmKey ? [GLM_PICK] : [];
+  const order = stageKind ? stageModelOrder(stageKind, preferModel, startModel)
+    : modelOrder(preferModel);
+  return glmKey ? [...order, GLM_PICK] : order;
 }
 // Stage routing: reading is cheap, judgement is not. Inventory and
 // blind brief start on Flash-Lite and fall back UP the chain only if
@@ -37,6 +66,7 @@ const STAGE_START = {
   question: 'gemini-helium',
 };
 export function stageModelOrder(stageKind, preferModel, startModel = null) {
+  if (preferModel === GLM_PICK) return [GLM_PICK];
   const start = startModel && FREE_MODELS.includes(startModel)
     ? startModel : (STAGE_START[stageKind] || 'gemini-helium');
   const startIdx = FREE_MODELS.indexOf(start);
@@ -124,6 +154,56 @@ export async function callGemini(apiKey, model, parts, systemInstruction, maxOut
   }
   const outParts = data?.candidates?.[0]?.content?.parts || [];
   return outParts.map((part) => part.text || '').join('').trim();
+}
+
+// GLM transport, OpenAI-compatible chat completions on Z.ai. Same
+// parts shape as Gemini in, plain text out, same error shape
+// ({status, elapsedMs, raw}) so busy/backoff/labels work unchanged.
+// Vision model when an image part is present, text model otherwise.
+export function glmModelForParts(parts) {
+  return (parts || []).some((p) => p?.inlineData) ? GLM_VISION_MODEL : GLM_TEXT_MODEL;
+}
+export async function callGlm(glmKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
+  const startedAt = Date.now();
+  const content = (parts || []).map((part) => part?.inlineData
+    ? { type: 'image_url',
+        image_url: { url: `data:${part.inlineData.mimeType};base64,${part.inlineData.data}` } }
+    : { type: 'text', text: String(part?.text || '') });
+  let response;
+  try {
+    response = await fetch(GLM_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${glmKey}` },
+      // No signal, no artificial cap, same as Gemini attempts.
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systemInstruction },
+          { role: 'user', content },
+        ],
+        max_tokens: maxOutputTokens,
+        // Flash models think by default and can spend the whole
+        // token budget before answering; stages want JSON, not prose.
+        thinking: { type: 'disabled' },
+      }),
+    });
+  } catch (err) {
+    throw { status: 504, elapsedMs: Date.now() - startedAt, raw: String(err?.name || err) };
+  }
+  const raw = await response.text();
+  if (!response.ok) throw { status: response.status, elapsedMs: Date.now() - startedAt, raw: raw.slice(0, 400) };
+  let data;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    throw { status: 502, elapsedMs: Date.now() - startedAt, raw: 'unparseable GLM response' };
+  }
+  const message = data?.choices?.[0]?.message?.content;
+  if (typeof message === 'string') return message.trim();
+  if (Array.isArray(message)) {
+    return message.map((part) => part?.text || '').join('').trim();
+  }
+  return '';
 }
 
 // fix_html is model output rendered in a sandboxed iframe client-side;

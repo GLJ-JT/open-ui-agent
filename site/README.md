@@ -114,6 +114,10 @@ Or from this folder directly: `npx wrangler deploy`.
    key) and `LEARNING_ADMIN_KEY` (long password Joe chooses), both
    Encrypt. Or `npx wrangler secret put OPEN_UI_AGENT` and
    `npx wrangler secret put LEARNING_ADMIN_KEY`.
+   Optional second provider: `ZAI_API_KEY` (free GLM Flash on
+   z.ai) is tried only after the Gemini chain is busy/quota, or
+   alone when GLM is picked in the model selector. Without it,
+   behaviour is Gemini only.
    Never send either value to Muse, never commit them.
 2. Bind KV. Namespace `open-ui-agent-episodes` already exists.
    Copy its Namespace ID from the KV list page and send the ID to

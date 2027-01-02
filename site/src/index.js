@@ -14,6 +14,7 @@
 //
 // Secrets (dashboard or wrangler secret put, never in repo):
 //   OPEN_UI_AGENT       Gemini API key, free models only, paid blocked
+//   ZAI_API_KEY         optional, free GLM Flash fallback (z.ai)
 //   LEARNING_ADMIN_KEY  long password Joe chooses
 // KV binding EPISODES holds shared episodes and candidate lessons.
 

@@ -1251,6 +1251,7 @@ const ModelPref = {
     { id: 'gemini-4-hydrogen', label: 'Hydrogen', note: '' },
     { id: 'gemini-3.8-flash', label: 'Flash', note: '' },
     { id: 'gemini-3.5-flash-lite', label: 'Flash-Lite', note: '' },
+    { id: 'glm', label: 'GLM', note: 'Free fallback' },
   ],
   current() {
     try {

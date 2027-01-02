@@ -12,6 +12,9 @@
 // (inventory, blind brief) start on Flash-Lite, judgement stages
 // (synthesis, repair) start on Helium. Key is the
 // OPEN_UI_AGENT Worker secret on this isolated project, server-side only, never sent to browser.
+// Second provider (2027-01-02): free GLM Flash on Z.ai, optional
+// ZAI_API_KEY secret, attempted only after the Gemini chain is
+// busy/quota, or alone when GLM is picked in the model selector.
 //
 // Learning loop: shared feedback episodes live in KV (feedback.js).
 // Only human-promoted lessons enter the prompt below, versioned in
@@ -24,7 +27,7 @@ import {
 } from '../_lib/learning.mjs';
 import { selectRulePacks } from '../_lib/rule-packs.mjs';
 import { classifyScreenContext, promptBlocksForContext } from '../_lib/rule-registry.mjs';
-import { MODEL_LABEL, resolveModelPreference, stageModelOrder,
+import { MODEL_LABEL, resolveModelPreference, stageModelOrder, GLM_PICK,
   POCKET_STAGGER_MS, sleep, checkErrorMessage, stageFailureReason }
   from '../_lib/models.mjs';
 import { JOE_THINKING, REPAIR_SHAPE, VERDICT_SHAPE, INVENTORY_SHAPE,
@@ -42,7 +45,8 @@ export { JOE_THINKING, REPAIR_SHAPE, INVENTORY_SHAPE, BLINDED_BRIEF_SHAPE,
 export { assembleCritiquePrompt, assembleRepairPrompt, assembleRescorePrompt,
   DISSECTION_MIN_IMPROVEMENT, dissectionRepairPasses, BRIEF_CORE_FIELDS,
   lowConfidenceBriefFields } from '../_lib/prompts.mjs';
-export { resolveModelPreference, modelOrder, stageModelOrder,
+export { resolveModelPreference, modelOrder, stageModelOrder, stageQueue,
+  GLM_PICK, GLM_VISION_MODEL, GLM_TEXT_MODEL, GLM_ENDPOINT, glmModelForParts,
   BUSY_BACKOFF_BASE_MS, busyBackoffMs, isBusyError, POCKET_STAGGER_MS,
   stageFailureReason, checkErrorMessage } from '../_lib/models.mjs';
 export { scanCode, repairViewport, sanitizeViewport, inventoryChecklist,
@@ -153,7 +157,11 @@ export async function onRequestPost({ request, env }) {
   }
 
   const preferModel = resolveModelPreference(body?.model);
-  const firstModelLabel = MODEL_LABEL[stageModelOrder('synthesis', preferModel)[0]];
+  const glmKey = String(env.ZAI_API_KEY || '').trim() || null;
+  const hasGeminiKey = Boolean(String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim());
+  const firstModelLabel = (preferModel === GLM_PICK || !hasGeminiKey)
+    ? MODEL_LABEL[GLM_PICK]
+    : MODEL_LABEL[stageModelOrder('synthesis', preferModel)[0]];
   const message = String(body?.message || 'Check this UI').trim().slice(0, MAX_MESSAGE_CHARS)
     || 'Check this UI';
   const attachments = Array.isArray(body?.attachments) ? body.attachments.slice(0, 4) : [];
@@ -184,8 +192,11 @@ export async function onRequestPost({ request, env }) {
   }
 
   const apiKey = String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim();
-  if (!apiKey) {
+  if (!apiKey && !glmKey) {
     return jsonError(503, 'Open UI Agent is not configured yet. Please try again later.');
+  }
+  if (preferModel === GLM_PICK && !glmKey) {
+    return jsonError(503, 'GLM is not configured on this Worker yet. Pick Auto or a Gemini model.');
   }
 
   const promotedLessons = await loadPromotedLessons(env);
@@ -251,7 +262,7 @@ export async function onRequestPost({ request, env }) {
           verdict.prompt_version = promptVersion;
           verdict.rule_packs = rulePacks.map((p) => p.id);
           verdict.rule_blocks = promptBlocksForContext(ctx);
-          await buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel, promotedLessons });
+          await buildRepair({ apiKey, glmKey, verdict, codeText, status, emit, env, preferModel, promotedLessons });
           emit({ type: 'repair', verdict, historyName: 'Repair retry' });
           emit({ type: 'done' });
           return;
@@ -352,14 +363,14 @@ export async function onRequestPost({ request, env }) {
             };
             const [invResult, briefResult] = await Promise.allSettled([
               runPocket('inv', cachedInv, () =>
-                callStage({apiKey,status,preferModel,stageKind:'inventory',label:'Reading sections',
+                callStage({apiKey,glmKey,status,preferModel,stageKind:'inventory',label:'Reading sections',
                   parts:inventoryParts, system:INVENTORY_SHAPE, maxTokens:1800,
                   coerce:coerceInventoryStage})),
               // Stagger: brief starts a beat after inventory so the
               // pockets do not hit free quota in the same instant.
               runPocket('brief', cachedBrief, async () => {
                 await sleep(POCKET_STAGGER_MS);
-                return callStage({apiKey,status,preferModel,stageKind:'brief',label:'Writing blinded brief',
+                return callStage({apiKey,glmKey,status,preferModel,stageKind:'brief',label:'Writing blinded brief',
                   parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
                   system:BLINDED_BRIEF_SHAPE, maxTokens:700,
                   validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)});
@@ -406,7 +417,7 @@ export async function onRequestPost({ request, env }) {
             if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
             status('judging','Synthesising data and context','After inventory and brief: ideal, predicted gaze, score, then keep and fix');
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
-            const synth = await callStage({apiKey,status,preferModel,stageKind:'synthesis',label:'Synthesising verdict',
+            const synth = await callStage({apiKey,glmKey,status,preferModel,stageKind:'synthesis',label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
               system:synthSystem, maxTokens:3000,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
@@ -430,7 +441,7 @@ export async function onRequestPost({ request, env }) {
             verdict.model = MODEL_LABEL[synth.model];
             status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
           } else {
-            const stage = await callStage({apiKey,status,preferModel,stageKind:'question',label:'Judging the question',
+            const stage = await callStage({apiKey,glmKey,status,preferModel,stageKind:'question',label:'Judging the question',
               parts:input, system:systemInstruction, maxTokens:2500,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(stage.json), scopeHint);
@@ -451,7 +462,7 @@ export async function onRequestPost({ request, env }) {
                 ? [{ text: `${input[0].text}\nBlinded brief context: ${JSON.stringify(err.briefJson)}` },
                    ...input.slice(1)]
                 : input;
-              const fb = await callStage({apiKey,status,preferModel,stageKind:'critique',label:'Judging the UI',
+              const fb = await callStage({apiKey,glmKey,status,preferModel,stageKind:'critique',label:'Judging the UI',
                 parts:fbParts, system:systemInstruction, maxTokens:2500,
                 
                 validate:(j)=>Boolean(j?.decision&&j?.focal)});
@@ -482,7 +493,7 @@ export async function onRequestPost({ request, env }) {
           // rerun repair only, without re-judging the screen.
           emit({ type: 'critique', historyName,
             verdict: { ...verdict, fix_html: '', repair_status: 'building' } });
-          await buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel, ctx, promotedLessons });
+          await buildRepair({ apiKey, glmKey, verdict, codeText, status, emit, env, preferModel, ctx, promotedLessons });
           await storeCache();
           emit({ type: 'repair', verdict, historyName });
         } else if (verdict) {

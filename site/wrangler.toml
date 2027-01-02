@@ -12,6 +12,7 @@
 #
 # Secrets, dashboard or `wrangler secret put`, names only here:
 #   OPEN_UI_AGENT       Gemini API key (free models only, paid blocked)
+#   ZAI_API_KEY         optional, free GLM Flash fallback (z.ai)
 #   LEARNING_ADMIN_KEY  long password Joe chooses, never committed
 name = "open-ui-agent"
 main = "src/index.js"

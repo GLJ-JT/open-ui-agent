@@ -796,3 +796,104 @@ console.log('rule registry trigger/gate/eval tests passed');
   } finally { globalThis.fetch = rf; }
   console.log('flash-lite brief pocket / exact error / same-model retry tests passed');
 }
+
+// GLM fallback (2027-01-02): second provider, free Flash only.
+// Attempted after a busy/quota Gemini chain, never after shape
+// failures, never without ZAI_API_KEY. Picking GLM means GLM only:
+// vision model with an image part, text model without.
+{
+  const { stageQueue, glmModelForParts, GLM_ENDPOINT } =
+    await import('../functions/api/chat.js');
+  assert.equal(resolveModelPreference('glm'), 'glm');
+  assert.equal(resolveModelPreference('glm-5'), null, 'paid GLM never selectable');
+  assert.deepEqual(modelOrder('glm'), ['glm']);
+  assert.deepEqual(stageQueue('synthesis', null, null, { apiKey: 'k', glmKey: 'z' }),
+    ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite', 'glm']);
+  assert.deepEqual(stageQueue('synthesis', null, null, { apiKey: 'k', glmKey: null }),
+    ['gemini-helium', 'gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'],
+    'no ZAI key, no GLM tail');
+  assert.deepEqual(stageQueue('inventory', 'glm', null, { apiKey: 'k', glmKey: 'z' }), ['glm']);
+  assert.deepEqual(stageQueue('inventory', 'glm', null, { apiKey: 'k', glmKey: null }), []);
+  assert.deepEqual(stageQueue('synthesis', null, null, { apiKey: '', glmKey: 'z' }), ['glm']);
+  assert.equal(glmModelForParts([{ text: 'x' }]), 'glm-4.7-flash');
+  assert.equal(glmModelForParts([{ text: 'x' },
+    { inlineData: { mimeType: 'image/png', data: 'AA==' } }]), 'glm-4.6v-flash');
+
+  const rf = globalThis.fetch;
+  const geminiBusy = () => new Response(JSON.stringify(
+    { error: { message: 'quota exceeded' } }),
+    { status: 429, headers: { 'content-type': 'application/json' } });
+  const glmOk = (text) => new Response(JSON.stringify(
+    { choices: [{ message: { content: text } }] }),
+    { status: 200, headers: { 'content-type': 'application/json' } });
+  try {
+    // Whole Gemini chain quota-busy -> GLM answers, labels name it,
+    // request hits the z.ai endpoint with the free text model.
+    const urls = []; const labels = []; let glmBody = null; let glmAuth = '';
+    globalThis.fetch = async (url, opts) => {
+      urls.push(String(url));
+      if (String(url) === GLM_ENDPOINT) {
+        glmBody = JSON.parse(opts.body); glmAuth = opts.headers.Authorization;
+        return glmOk('{"decision":"PASS","focal":"ok"}');
+      }
+      return geminiBusy();
+    };
+    const st = await callStage({ apiKey: 'test', glmKey: 'zai-test',
+      parts: [{ text: 'x' }], system: 's',
+      status: (s, l) => labels.push(l), label: 'Synthesising verdict',
+      stageKind: 'synthesis', backoffBaseMs: 1,
+      validate: (j) => Boolean(j?.decision) });
+    assert.equal(st.model, 'glm-4.7-flash');
+    assert.equal(urls.filter((u) => u.includes('generativelanguage')).length, 2,
+      '429 judgement stage jumps Helium -> Flash-Lite, then GLM');
+    assert.equal(urls[urls.length - 1], GLM_ENDPOINT);
+    assert.equal(glmBody.model, 'glm-4.7-flash');
+    assert.equal(glmAuth, 'Bearer zai-test');
+    assert.ok(labels.some((l) => l.includes('trying GLM')), labels.join('|'));
+    assert.ok(labels.some((l) => l.includes('with GLM')), labels.join('|'));
+
+    // Shape failures never open the GLM tail.
+    let glmCalls = 0;
+    globalThis.fetch = async (url) => {
+      if (String(url) === GLM_ENDPOINT) { glmCalls++; return glmOk('{"decision":"PASS"}'); }
+      return new Response(JSON.stringify(
+        { candidates: [{ content: { parts: [{ text: '{"nope":1}' }] } }] }),
+        { status: 200, headers: { 'content-type': 'application/json' } });
+    };
+    await assert.rejects(callStage({ apiKey: 'test', glmKey: 'zai-test',
+      parts: [{ text: 'x' }], system: 's', status: () => {},
+      label: 'Synthesising verdict', stageKind: 'synthesis', backoffBaseMs: 1,
+      validate: (j) => Boolean(j?.decision) }));
+    assert.equal(glmCalls, 0, 'shape failure must not fall through to GLM');
+
+    // Picked GLM with an image: GLM only, vision model, image_url part.
+    const glmUrls = []; let visionBody = null;
+    globalThis.fetch = async (url, opts) => {
+      glmUrls.push(String(url));
+      visionBody = JSON.parse(opts.body);
+      return glmOk('{"decision":"FAIL","focal":"x"}');
+    };
+    const vst = await callStage({ apiKey: 'test', glmKey: 'zai-test',
+      parts: [{ text: 'judge' },
+        { inlineData: { mimeType: 'image/png', data: 'AA==' } }],
+      system: 's', status: () => {}, label: 'Judging the UI',
+      preferModel: 'glm', stageKind: 'critique', backoffBaseMs: 1,
+      validate: (j) => Boolean(j?.decision) });
+    assert.equal(vst.model, 'glm-4.6v-flash');
+    assert.deepEqual(glmUrls, [GLM_ENDPOINT], 'picked GLM never touches Gemini');
+    assert.equal(visionBody.model, 'glm-4.6v-flash');
+    assert.equal(visionBody.messages[1].content[1].type, 'image_url');
+    assert.ok(visionBody.messages[1].content[1].image_url.url
+      .startsWith('data:image/png;base64,'));
+
+    // Picked GLM without a key: exact config error, zero fetch calls.
+    let anyCalls = 0;
+    globalThis.fetch = async () => { anyCalls++; return glmOk('{}'); };
+    await assert.rejects(callStage({ apiKey: 'test', glmKey: null,
+      parts: [{ text: 'x' }], system: 's', status: () => {},
+      label: 'Judging the UI', preferModel: 'glm', stageKind: 'critique' }),
+      /ZAI_API_KEY/);
+    assert.equal(anyCalls, 0);
+  } finally { globalThis.fetch = rf; }
+  console.log('glm fallback tests passed');
+}
