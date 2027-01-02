@@ -1,19 +1,34 @@
-# Open UI Agent, isolated Cloudflare Pages project.
-# Expected live URL: https://open-ui-agent.pages.dev
-# (final pages.dev subdomain is whatever Cloudflare assigns the project name;
-# if "open-ui-agent" is taken, Cloudflare appends a suffix.)
+# Open UI Agent, one clean Cloudflare Worker.
+# Static assets + API + daily learning cron in a single Worker.
+# Expected live URL: https://open-ui-agent.<account-subdomain>.workers.dev
+# (the workers.dev subdomain is whatever Cloudflare assigned the account;
+# a custom domain can be attached later without code changes.)
 #
-# Dashboard build settings if connecting a Git repo:
-#   Build command:          (leave empty, no build step)
-#   Build output directory: public
-#   Root directory:         /
+# Dashboard build settings (Workers Builds, Git connected):
+#   Root directory:   site
+#   Build command:    (leave empty, no build step)
+#   Deploy command:   npx wrangler deploy
+#   Version command:  npx wrangler versions upload
 #
-# Secrets, dashboard only, Production + Preview, names only here:
-#   OPEN_UI_AGENT              Gemini API key (free models only, paid blocked)
+# Secrets, dashboard or `wrangler secret put`, names only here:
+#   OPEN_UI_AGENT       Gemini API key (free models only, paid blocked)
 #   LEARNING_ADMIN_KEY  long password Joe chooses, never committed
 name = "open-ui-agent"
-pages_build_output_dir = "public"
+main = "src/index.js"
 compatibility_date = "2026-12-01"
+workers_dev = true
+
+# Static site: chat app at /, admin at /admin/. _headers in public/
+# is honoured by Workers static assets.
+[assets]
+directory = "public"
+binding = "ASSETS"
+
+# Daily 03:10 UTC learning run: reflection, then eval, sequential.
+# The run only reflects when the deterministic gate passes: same
+# mistake 3 times, severe repair contrast, or 20 new cases.
+[triggers]
+crons = ["10 3 * * *"]
 
 # Learning storage. KV namespace already created by Joe:
 #   open-ui-agent-episodes

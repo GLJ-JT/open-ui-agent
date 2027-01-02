@@ -1,4 +1,4 @@
-// Open UI Agent chat endpoint for Cloudflare Pages Functions.
+// Open UI Agent chat endpoint, called by the Worker in src/index.js.
 // POST /api/chat, NDJSON event stream:
 //   {type:'status',stage,label,detail} real pipeline stages, in order
 //   {type:'critique',verdict:{...repair_status:'building'},historyName}
@@ -10,7 +10,7 @@
 // Free Gemini models only (Joe blocked all paid Gemini activity forever,
 // 2026-12-31): best free model first for all thinking, Helium, then
 // Hydrogen, Flash, Flash-Lite only on busy, error or timeout. Key is the
-// OPEN_UI_AGENT Pages secret on this isolated project, server-side only, never sent to browser.
+// OPEN_UI_AGENT Worker secret on this isolated project, server-side only, never sent to browser.
 //
 // Learning loop: shared feedback episodes live in KV (feedback.js).
 // Only human-promoted lessons enter the prompt below, versioned in

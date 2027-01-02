@@ -142,7 +142,7 @@ export async function onRequestPost({ request, env }) {
     return json(200, { ok: true, approved: code, promoted_lessons: next, candidate_lessons: rest });
   }
 
-  // Human promotion only. Admin key is a Pages secret Joe sets; without
+  // Human promotion only. Admin key is a Worker secret Joe sets; without
   // it this action is disabled. A candidate never promotes itself.
   if (url.searchParams.get('action') === 'promote') {
     if (!kv) return json(503, { error: 'storage_not_configured' });

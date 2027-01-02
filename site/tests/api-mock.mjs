@@ -6,7 +6,7 @@ import {
   onRequestPost as feedbackPost,
 } from '../functions/api/feedback.js';
 
-const base = 'https://open-ui-agent.pages.dev';
+const base = 'https://open-ui-agent.example.workers.dev';
 const req = (path, opts = {}) => new Request(base + path, opts);
 
 // Chat: cross-origin rejected, missing secret is a clean 503.
@@ -39,5 +39,33 @@ res = await feedbackGet({
   request: req('/api/feedback?view=admin'), env: { EPISODES: kv },
 });
 assert.equal(res.status, 403);
+
+// Worker routing: API dispatch, static assets, scheduled handler.
+const worker = (await import('../src/index.js')).default;
+const assets = {
+  async fetch(request) {
+    const path = new URL(request.url).pathname;
+    return new Response('asset:' + path, { status: 200 });
+  },
+};
+res = await worker.fetch(req('/'), { ASSETS: assets });
+assert.equal(res.status, 200); assert.equal(await res.text(), 'asset:/');
+res = await worker.fetch(req('/admin/'), { ASSETS: assets });
+assert.equal(await res.text(), 'asset:/admin/');
+res = await worker.fetch(req('/api/feedback'), {});
+assert.equal((await res.json()).storage, 'not_configured');
+res = await worker.fetch(req('/api/chat'), {});
+assert.equal(res.status, 405);
+res = await worker.fetch(req('/api/nope', { method: 'POST' }), {});
+assert.equal(res.status, 404);
+res = await worker.fetch(req('/api/learning/run', { method: 'POST' }), {});
+assert.equal(res.status, 403); // manual trigger needs admin key
+res = await worker.fetch(req('/'), {});
+assert.equal(res.status, 404); // no assets binding, clean error
+
+// Scheduled handler: no KV bound, run reports and resolves, no throw.
+let scheduledPromise = null;
+await worker.scheduled({}, {}, { waitUntil(p) { scheduledPromise = p; } });
+await scheduledPromise;
 
 console.log('api mock tests passed');
