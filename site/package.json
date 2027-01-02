@@ -1,0 +1,1 @@
+{"name":"open-ui-agent-site","private":true,"scripts":{"deploy":"npx wrangler pages deploy public --project-name open-ui-agent","dev":"npx wrangler pages dev public","test":"node workers/open-ui-learning/test.mjs && node tests/api-mock.mjs"},"type":"module"}

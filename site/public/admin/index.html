@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Open UI Agent admin</title>
+<style>
+@font-face{font-family:"Plus Jakarta Sans";src:url("https://joetao.me/assets/brand/fonts/plus-jakarta-sans-latin.woff2") format("woff2");font-weight:200 800;font-display:swap}
+*{box-sizing:border-box}body{margin:0;background:#f2f2f5;color:#111113;font-family:"Plus Jakarta Sans",system-ui,sans-serif;font-size:17px;line-height:1.45}
+main{max-width:760px;margin:0 auto;padding:28px 16px 64px}
+h1{font-size:28px;margin:0 0 6px}.muted{color:#5b5b62}
+.card{background:#fff;border-radius:20px;padding:20px;margin:16px 0}
+label{font-size:16px;font-weight:500;display:block;margin-bottom:8px}
+input{font:inherit;width:100%;height:52px;border:0;border-radius:14px;background:#f2f2f5;padding:0 16px;color:#111113}
+button{font:inherit;cursor:pointer;border:0}
+.primary{display:block;width:100%;height:56px;border-radius:20px;background:#111113;color:#fff;font-size:17px;font-weight:500;margin-top:14px}
+.primary:active{transform:scale(.985)}
+.row{display:flex;gap:16px;align-items:center;margin-top:14px}
+.approve{height:52px;padding:0 28px;border-radius:16px;background:#111113;color:#fff;font-weight:500}
+.discard{background:none;color:#5b5b62;font-weight:500;padding:14px 4px}
+.score{font-size:22px;font-weight:600}.rule{font-size:19px;font-weight:600;margin:8px 0}
+.small{font-size:16px;color:#5b5b62}.err{color:#b00020;font-weight:500}
+ul{margin:8px 0;padding-left:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>Learning admin</h1>
+<p class="muted">Candidate rules from reflection, examined by frozen eval cases. You approve or discard. Nothing goes live by itself.</p>
+
+<section class="card" id="gate">
+<label for="key">Admin password</label>
+<input id="key" type="password" autocomplete="current-password" placeholder="Your Cloudflare admin password">
+<button class="primary" id="open">Open admin</button>
+<p class="small">Kept in this browser session only. Closing the tab forgets it.</p>
+<p class="err" id="gateErr" hidden></p>
+</section>
+
+<section id="panel" hidden>
+<div class="card"><div class="score" id="summary">Loading</div><p class="small" id="clusters"></p></div>
+<div id="candidates"></div>
+<div class="card"><div class="rule">Live rules</div><ul id="promoted"></ul></div>
+<button class="discard" id="lock">Lock admin</button>
+</section>
+</main>
+<script>
+const $=(id)=>document.getElementById(id);
+const key=()=>sessionStorage.getItem('open-ui-admin-key')||'';
+async function api(path,opts={}){
+  const res=await fetch(path,{...opts,headers:{'Content-Type':'application/json','x-admin-key':key(),...(opts.headers||{})}});
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error(data.error||('Request failed '+res.status));
+  return data;
+}
+function el(tag,text,cls){const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;return n;}
+async function load(){
+  const data=await api('/api/feedback?view=admin');
+  $('gate').hidden=true;$('panel').hidden=false;
+  const counts=data.clusters?.counts||{};
+  $('summary').textContent=(data.clusters?.total||0)+' shared cases';
+  $('clusters').textContent=Object.entries(counts).filter(([,n])=>n>0)
+    .map(([c,n])=>c+' '+n).join(', ')||'No mistakes counted yet.';
+  const wrap=$('candidates');wrap.replaceChildren();
+  const list=data.candidate_lessons||[];
+  if(!list.length) wrap.append(Object.assign(el('div','','card'),{textContent:'No candidate rules waiting. Reflection runs nightly when the same mistake appears 3 times or 20 new cases arrive.'}));
+  for(const c of list){
+    const card=el('div','','card');
+    card.append(el('div',c.label||c.code,'small'));
+    card.append(el('div',c.lesson_text,'rule'));
+    if(c.why)card.append(el('p','Why: '+c.why,'small'));
+    if(c.risk)card.append(el('p','Risk: '+c.risk,'small'));
+    if(c.eval)card.append(el('p','Eval score '+c.eval.score+' of 100, passed '+c.eval.passed+' of '+c.eval.total+', false PASS '+c.eval.false_pass,'score'));
+    else card.append(el('p','Eval not run yet.','small'));
+    const row=el('div','','row');
+    const approve=el('button','Approve, go live','approve');
+    approve.onclick=async()=>{approve.disabled=true;await api('/api/feedback?action=approve',{method:'POST',body:JSON.stringify({code:c.code})});load();};
+    const discard=el('button','Discard','discard');
+    discard.onclick=async()=>{discard.disabled=true;await api('/api/feedback?action=discard',{method:'POST',body:JSON.stringify({code:c.code})});load();};
+    row.append(approve,discard);card.append(row);wrap.append(card);
+  }
+  const promoted=$('promoted');promoted.replaceChildren();
+  for(const l of data.promoted_lessons||[]) promoted.append(el('li',l.lesson_text));
+  if(!(data.promoted_lessons||[]).length) promoted.append(el('li','None yet.'));
+}
+$('open').onclick=async()=>{
+  sessionStorage.setItem('open-ui-admin-key',$('key').value.trim());
+  try{await load();}catch(err){
+    sessionStorage.removeItem('open-ui-admin-key');
+    $('gateErr').hidden=false;
+    $('gateErr').textContent=err.message==='storage_not_configured'
+      ?'Storage not switched on yet. Create the KV namespace first.':err.message;
+  }
+};
+$('lock').onclick=()=>{sessionStorage.removeItem('open-ui-admin-key');location.reload();};
+if(key()) load().catch(()=>{sessionStorage.removeItem('open-ui-admin-key');});
+</script>
+</body>
+</html>

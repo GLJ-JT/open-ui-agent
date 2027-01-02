@@ -1,0 +1,26 @@
+# Open UI Agent, isolated Cloudflare Pages project.
+# Expected live URL: https://open-ui-agent.pages.dev
+# (final pages.dev subdomain is whatever Cloudflare assigns the project name;
+# if "open-ui-agent" is taken, Cloudflare appends a suffix.)
+#
+# Dashboard build settings if connecting a Git repo:
+#   Build command:          (leave empty, no build step)
+#   Build output directory: public
+#   Root directory:         site
+#
+# Secrets, dashboard only, Production + Preview, names only here:
+#   JoeGPT              Gemini API key (free models only, paid blocked)
+#   LEARNING_ADMIN_KEY  long password Joe chooses, never committed
+name = "open-ui-agent"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"
+
+# Learning storage. KV namespace already created by Joe:
+#   open-ui-agent-episodes
+# To switch durable storage on, uncomment the three lines below and
+# paste the namespace ID from the KV list page, then redeploy.
+# Until then /api/feedback returns storage_not_configured and browsers
+# queue shared cases locally and retry. Nothing is lost.
+# [[kv_namespaces]]
+# binding = "EPISODES"
+# id = "PASTE_NAMESPACE_ID_HERE"
