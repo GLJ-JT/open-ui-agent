@@ -154,3 +154,8 @@ pre{background:#111113;color:#f5f5f7;border-radius:14px;padding:16px;overflow:au
    outline, solid dot and muted label still say interim; the final
    card simply appears at full opacity. */
 @media(prefers-reduced-motion:reduce){.msg.interim .card,.msg.settled .card{animation:none}.msg.interim .card::after{display:none}.interimdot{animation:none;opacity:1;transform:none}.interimdot::after{display:none}.interimlabel .interimtext{background:none;-webkit-text-fill-color:#5b5b62;color:#5b5b62}}
+/* Topbar History / New check: hitbox never shows. Text and icon only,
+   no background, border, shadow, outline or tap highlight in any
+   state; hover/press/focus only darken the glyph. */
+.topbar .ghost,.topbar .newcheckicon{background:transparent;border:0;box-shadow:none;outline:none;-webkit-tap-highlight-color:transparent;appearance:none}
+.topbar .ghost:hover,.topbar .ghost:active,.topbar .ghost:focus,.topbar .ghost:focus-visible,.topbar .newcheckicon:hover,.topbar .newcheckicon:active,.topbar .newcheckicon:focus,.topbar .newcheckicon:focus-visible{background:transparent;border-color:transparent;box-shadow:none;outline:none;color:#111113}

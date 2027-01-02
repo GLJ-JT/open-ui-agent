@@ -1176,6 +1176,8 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(!indexOnly.includes('M12 20h9'), 'new check icon no longer pen only');
   assert.ok(appCss.includes('.topbar .newcheckicon{width:48px;height:48px;min-width:48px;min-height:48px;flex:none;display:grid;place-items:center;border:0;border-radius:50%;background:transparent;color:#3a3a40;padding:0}'), 'new check icon only, no outline or button background, 48 target');
   assert.ok(!/\.newcheckicon\{[^}]*(border:1px|background:#fff)/.test(appCss), 'new check no outline button fill');
+  assert.ok(appCss.includes('.topbar .ghost,.topbar .newcheckicon{background:transparent;border:0;box-shadow:none;outline:none;-webkit-tap-highlight-color:transparent;appearance:none}'), 'history/new check hitbox invisible');
+  assert.ok(appCss.includes('.topbar .ghost:hover,.topbar .ghost:active,.topbar .ghost:focus,.topbar .ghost:focus-visible,.topbar .newcheckicon:hover'), 'history/new check no hover press focus box');
   assert.ok(appJs.includes("this.recordHistory(run, { decision: 'RUNNING' })"), 'history saved at send, not verdict only');
   assert.ok(appJs.includes("decision: 'FAILED'") && appJs.includes("decision: 'STOPPED'"), 'failed/stopped checks stay in history');
   assert.ok(appJs.includes('Check did not finish.'), 'unfinished history opens with saved message');
