@@ -79,7 +79,7 @@ assert.equal(scanCode('.m{box-shadow:0 12px 32px rgba(17,17,19,.16)}').dirty_sha
 assert.equal(scanCode('.m{box-shadow:0 0 0 1px rgba(17,17,19,.05),0 1px 2px rgba(17,17,19,.04),0 12px 24px -6px rgba(17,17,19,.035)}').dirty_shadows, 0);
 assert.equal(scanCode('.c{box-shadow:none}.x{box-shadow:var(--shadow-menu)}').dirty_shadows, 0);
 assert.ok(JOE_THINKING.includes('dirty shadow'));
-assert.ok(REPAIR_SHAPE.includes('--shadow-menu') && REPAIR_SHAPE.includes('box-shadow:none'));
+assert.ok(REPAIR_SHAPE.includes('designer stage') && !REPAIR_SHAPE.includes('--shadow-menu'), 'shadow mechanics in code, not designer prompt');
 
 
 // Dashboard dissection honesty amendments.
@@ -98,7 +98,7 @@ assert.equal(dissectionRepairPasses(40, 80, ['unreadable text']), false);
 assert.equal(dissectionRepairPasses(80, 82, []), false);
 assert.deepEqual(lowConfidenceBriefFields({confidence:{user:'low',job:'high',desired_next_step:'medium'}}), ['user']);
 assert.deepEqual(lowConfidenceBriefFields({confidence:{user:'high',job:'high',desired_next_step:'high'}}), []);
-assert.ok(REPAIR_SHAPE.includes('greyscale-first') && REPAIR_SHAPE.includes('brand colour is applied last'));
+assert.ok(REPAIR_SHAPE.includes('grey lightness reading order') && !REPAIR_SHAPE.includes('greyscale-first'));
 const dis=sanitizeDissection({brief:{user:'Ops lead',confidence:{user:'low'},questions:['Who owns this?']},
  ideal_outcome:{status_quo:'lost',happy:'clear'},
  gaze:{landing:'big red number',journey:[{point:'KPI',alertness:'high',effect:'acts'}],subjective:{clarity:'low'}},
@@ -206,10 +206,9 @@ assert.deepEqual(
 assert.equal(repairViewport('Desktop',0,0).height,900);
 assert.deepEqual([repairViewport('Mobile',1170,2532).width,repairViewport('Mobile',1170,2532).height],[390,844]);
 assert.equal(sanitizeViewport({width:1440,height:810,submitted_width:1920,submitted_height:1080},'Desktop').height,810);
-assert.ok(REPAIR_SHAPE.includes('Workbench, not report') && REPAIR_SHAPE.includes('no paragraph over 12 words'.replace('no','No')));
-assert.ok(REPAIR_SHAPE.includes('data-viewport') && REPAIR_SHAPE.includes('390x844'));
-assert.ok(REPAIR_SHAPE.includes('completeness checklist') && REPAIR_SHAPE.includes('Chart-first'));
-assert.ok(REPAIR_SHAPE.includes('never fake a working filter'));
+assert.ok(REPAIR_SHAPE.includes('dashboard workbench') && REPAIR_SHAPE.includes('no report copy'));
+assert.ok(REPAIR_SHAPE.includes('data-viewport'));
+assert.ok(REPAIR_SHAPE.includes('Preserve every fact'));
 for (const phrase of ['wrong aspect','report copy','missing section','dead primary','dead filter','chart or table replaced by prose'])
   assert.ok(RESCORE_SHAPE.toLowerCase().includes(phrase), phrase);
 assert.ok(INVENTORY_SHAPE.includes('max 14 regions, max 16 items'));
@@ -274,7 +273,7 @@ console.log('viewport/workbench/completeness gate tests passed');
 // Epoch v3 craft + honesty synthesis (own words; unslop CC BY 4.0,
 // anti-slop MIT credited in origin rules): workbench weights,
 // main-chart dominance, density/tracking tokens, invented status.
-for (const phrase of ['weights 400 and 500 only','exactly one main figure','two thirds of content width','280-360px','tabular','Letter-spacing','--secondary','never invent thresholds'])
+for (const phrase of ['weights 400/500 with one 600 figure','tabular numerals','never invent proof'])
   assert.ok(REPAIR_SHAPE.includes(phrase), phrase);
 for (const phrase of ['invented threshold','workbench weight','main chart under two thirds'])
   assert.ok(RESCORE_SHAPE.toLowerCase().includes(phrase), phrase);
@@ -296,8 +295,7 @@ console.log('workbench craft/honesty gate tests passed');
 // in origin): 4px layout spacing, bands, padding density, same type
 // same size, alignment columns, no stray translate, optical
 // whitelist, bento 14 portfolio exception, icon gap fixed 8.
-for (const phrase of ['Grid and alignment, mandatory','multiple of 4','control interior 4-12','related items 2-8','groups 12-24','sections 32-64','compact panel and sidebar 16px','card 20-24px','page edge 24-32px','Same type, same size','right-aligned in one tabular column','No stray translate','Optical padding whitelist','Bento gap 14px is a portfolio-only exception','fixed 8px gap to label','columns 12 desktop, 8 tablet, 4 mobile','margins 32/24/16, gutters 24/20/16'])
-  assert.ok(REPAIR_SHAPE.includes(phrase), phrase);
+assert.ok(!REPAIR_SHAPE.includes('Grid and alignment, mandatory'), 'grid mechanics gated in code, not designer prompt');
 assert.ok(RESCORE_SHAPE.toLowerCase().includes('grid misalignment'));
 const { checkGridAlignment } = await import('../functions/api/chat.js');
 // On-grid, optical padding, related gap 2/6, bento exception pass.
@@ -557,7 +555,7 @@ console.log('server job tests passed');
   const { EVAL_CASES } = await import('../functions/_lib/eval-cases.mjs');
   // Registry covers all 33 rules, each with tokens, blocks, tests.
   const RULE_REGISTRY = JSON.parse(readFileSync(['../../rules/registry.json','../../open-ui-agent-origin/rules/registry.json'].map((f)=>new URL(f, import.meta.url)).find((u)=>{try{readFileSync(u);return true}catch{return false}}), 'utf8')).rules;
-  assert.equal(RULE_REGISTRY.length, 35);
+  assert.equal(RULE_REGISTRY.length, 36);
   for (const r of RULE_REGISTRY) {
     assert.ok(r.tokens.length && r.promptBlocks.length && r.tests.length, r.id);
     if (r.gate) assert.ok(GATE_REGISTRY_META[r.gate.id || r.gate], r.id);
@@ -608,7 +606,7 @@ console.log('server job tests passed');
   // never on dashboard repair, always closing a landing repair prompt.
   assert.ok(!selectRulePacks({ ctx: landing }).map(p => p.id).includes('taste'));
   assert.ok(!selectRulePacks({ ctx: dash }).map(p => p.id).includes('taste'));
-  assert.ok(assembleRepairPrompt(landing).trimEnd().endsWith('before calling it done.'));
+  assert.ok(assembleRepairPrompt(landing).includes('never greyscale'));
   assert.ok(assembleRepairPrompt(landing).includes('Designer discipline, taste'));
   assert.ok(!assembleRepairPrompt(dash).includes('Designer discipline, taste'));
   assert.ok(!assembleCritiquePrompt(landing).includes('Designer discipline, taste'));
@@ -616,15 +614,14 @@ console.log('server job tests passed');
   assert.ok(!JSON.stringify(RULE_PACKS).includes('first sentence is the decision'));
   // Conditional assembly: landing critique has no workbench block,
   // dashboard repair has workbench, promoted lessons reach repair.
-  assert.ok(!assembleCritiquePrompt(landing).includes('[workbench rules]'));
-  assert.ok(assembleCritiquePrompt(dash).includes('[workbench rules]'));
+  assert.ok(!assembleCritiquePrompt(landing).includes('Dashboard sector'));
+  assert.ok(assembleCritiquePrompt(dash).includes('Dashboard sector'));
   const promoted = [{ promoted:true, lesson_text:'Repair text on dark must be near white.' }];
-  assert.ok(assembleRepairPrompt(dash, promoted).includes('near white'));
+  assert.ok(!assembleRepairPrompt(dash, promoted).includes('near white'), 'lessons out of designer');
   assert.ok(assembleCritiquePrompt(dash, promoted).includes('near white'));
-  assert.ok(!assembleRepairPrompt(landing).includes('[workbench rules]'));
-  assert.ok(assembleRepairPrompt(landing).includes('[landing rules]'));
-  assert.ok(assembleRepairPrompt(landing).includes('Do NOT greyscale'));
-  assert.ok(!assembleRepairPrompt(dash).includes('[landing rules]'));
+  assert.ok(!assembleRepairPrompt(landing).includes('dashboard workbench'));
+  assert.ok(assembleRepairPrompt(landing).includes('never greyscale'));
+  assert.ok(!assembleRepairPrompt(dash).includes('taste and art direction'));
   // Landing gates: greyscale repair fails brand, fake proof fails claims.
   const greyLanding = '<main data-viewport="1440x900"><style>body{background:#fff;color:#111}</style><h1>Hi</h1></main>';
   assert.ok(checkRepairDeterministic(greyLanding, {scope:'Desktop',viewport:{width:1440,height:900},inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0}}, landing)
@@ -684,10 +681,10 @@ console.log('rule registry trigger/gate/eval tests passed');
   const landingCtx = { scope:'Desktop', isDashboard:false, screenType:'landing',
     hasForm:false, hasMotion:false, hasInventory:true };
   const prompt = acp(landingCtx);
-  for (const s of ['Rule 26 Rendered craft pass','Rule 27 Optical type craft',
-      'Rule 28 Rhythm and whitespace craft','Rule 29 Brand and surface craft budget',
-      'document.fonts.check alone is not proof'])
-    assert.ok(prompt.includes(s), s);
+  // Craft rules 26-29 live in standard/registry + gates; slim
+  // critique carries judgement distillation only (token diet).
+  assert.ok(prompt.includes('Landing sector') && prompt.length < 4000,
+    'slim critique, craft mechanics gated in code');
   const noFont = '<main data-viewport="1440x900"><style>body{font-family:-apple-system,sans-serif}</style><h1>Hi</h1></main>';
   const lv = { scope:'Desktop', viewport:{width:1440,height:900},
     inventory:{regions:[{name:'Hero',items:[]}],charts:0,tables:0} };
@@ -729,7 +726,7 @@ console.log('craft rules 26-29 and font gate tests passed');
 {
   const { normalizeRepairHtml, checkFixContrast, REPAIR_CSS_CONTRACT } =
     await import('../functions/api/chat.js');
-  for (const phrase of ['--positive:#067647','--badge-bg:#111113','padding:2px 8px','Never href="#"',':focus-visible'])
+  for (const phrase of ['--positive:#067647','--badge-bg:#111113','padding:2px 8px','--shadow-menu','Plus Jakarta Sans',':focus-visible'])
     assert.ok(REPAIR_CSS_CONTRACT.includes(phrase) || REPAIR_SHAPE.includes(phrase), phrase);
   const liveBad = goodRepair
     .replace('button:hover{background:#eee}button:focus-visible{outline:2px solid #111}', '')
@@ -1696,7 +1693,8 @@ console.log('scroll jank assertions passed');
 
 // UI-fix manifest (rule 35): dense packet, sector designer, referee after.
 {
-  const { buildDensePacket, renderDesignerBrief, sectorForContext } =
+  const { buildDensePacket, renderDesignerBrief, sectorForContext,
+    landingRouteForIntent, landingCreativityDials } =
     await import('../functions/_lib/ui-fix-manifest.mjs');
   const { classifyScreenContext } =
     await import('../functions/_lib/rule-registry.mjs');
@@ -1736,5 +1734,130 @@ console.log('scroll jank assertions passed');
   assert.ok(assembleRepairPrompt(landingCtx).includes('Designer discipline, taste'));
   assert.ok(!assembleRepairPrompt(landingCtx).includes('Final taste pass'));
   assert.ok(!assembleRepairPrompt(dashCtx).includes('Designer discipline, taste'));
+  // Landing attention workflow (rule 36): packet fields, route by
+  // traffic intent, unknown stays unknown, never workbench.
+  assert.equal(landingRouteForIntent('cold social scroll'), 'colour-field');
+  assert.equal(landingRouteForIntent(''), 'colour-field');
+  assert.equal(landingRouteForIntent('search problem comparison'), 'editorial');
+  assert.equal(landingRouteForIntent('premium referral partner'), 'minimal-premium');
+  const landingVerdict = { scope:'Desktop', fix_text:'Start free',
+    viewport:{ width:1280, height:1000 },
+    inventory:{ app:'Duebird', palette:{ accent:'#6d28a8' }, charts:0,
+      tables:0, unread:[],
+      regions:[{ name:'Hero', purpose:'hook',
+        items:['Late invoices, chased for you','Connect Stripe free 14 days'] }] },
+    dissection:{ brief:{ user:'freelancer', job:'get paid',
+        desired_next_step:'connect Stripe', confidence:{ user:'high' } },
+      ideal_outcome:{ status_quo:'chasing at 11pm',
+        happy:'invoices chased for you' },
+      keep:[], fix:[], human_input:'' } };
+  const lp = buildDensePacket(landingVerdict, landingCtx);
+  assert.equal(lp.sector, 'landing');
+  assert.equal(lp.prescribed_solution, null);
+  for (const f of ['traffic_source_intent','first_3_seconds_hook',
+      'category','status_quo_enemy','transformation_desire',
+      'fear_doubt','proof','offer_terms','brand_character',
+      'visual_asset','scroll_sequence','art_direction_route'])
+    assert.ok(f in lp.landing, 'landing packet field ' + f);
+  assert.equal(lp.landing.art_direction_route, 'colour-field');
+  assert.equal(lp.landing.fear_doubt, 'unknown');
+  assert.ok(lp.missing_inputs.join(' ').includes('fear_doubt unknown'));
+  assert.ok(lp.landing.offer_terms.includes('free 14 days'));
+  assert.ok(Array.isArray(lp.landing.scroll_sequence)
+    && lp.landing.scroll_sequence.length >= 5);
+  const lBrief = renderDesignerBrief(lp);
+  assert.ok(lBrief.includes('attention audit first'));
+  assert.ok(lBrief.includes('Art-direction route: colour-field'));
+  assert.ok(lBrief.includes('illustrative label before sample'));
+  assert.ok(lBrief.includes('nav Sign up never solid'));
+  assert.ok(lBrief.includes('Never greyscale, never workbench'));
+  assert.ok(!lBrief.includes('decision sentence first'),
+    'landing brief is not workbench discipline');
+  const searchPacket = buildDensePacket({ ...landingVerdict,
+    landing:{ traffic_source_intent:'search problem aware' } }, landingCtx);
+  assert.equal(searchPacket.landing.art_direction_route, 'editorial');
+  // Creativity dials deterministic; buyer/product gaps flagged.
+  assert.equal(lp.landing.creativity_dials.variance, 8);
+  assert.equal(lp.landing.creativity_dials.colour_field_share_pct, 45);
+  assert.equal(landingCreativityDials('editorial','unknown').variance, 6);
+  assert.equal(landingCreativityDials('minimal-premium','unknown')
+    .colour_field_share_pct, 10);
+  const risky = landingCreativityDials('colour-field','regulated finance');
+  assert.equal(risky.variance, 5);
+  assert.equal(risky.motion, 'none');
+  assert.ok(lp.landing.product_understanding_gaps.includes('fear_doubt'));
+  assert.ok(lp.landing.product_understanding_gaps.includes('proof'));
+  assert.ok(lp.landing.product_understanding.integrations
+    .includes('Stripe'));
+  assert.equal(lp.landing.buyer_mental_model.buyer_segment, 'freelancer');
+  assert.ok(lBrief.includes('memorable device'));
+  assert.ok(lBrief.includes('Banned average'));
+  assert.ok(lBrief.includes('centred headline'));
+  assert.ok(lBrief.includes('fear-visual'));
+  // Round2: dials carry numeric display ranges + mobile floor,
+  // device required on every route including premium, placeholder
+  // brand stays placeholder, tone is judgement not a gate.
+  assert.equal(lp.landing.creativity_dials.display_mobile_min_px, 44);
+  assert.equal(landingCreativityDials('minimal-premium','unknown')
+    .device_required, true);
+  assert.equal(landingCreativityDials('editorial','unknown')
+    .display_desktop_px, '56-72');
+  const placeholderPacket = buildDensePacket({ ...landingVerdict,
+    inventory: { ...landingVerdict.inventory, app: 'Your app' } },
+    landingCtx);
+  assert.equal(placeholderPacket.landing.brand_name, 'Your app');
+  assert.equal(placeholderPacket.landing.brand_is_placeholder, true);
+  assert.ok(placeholderPacket.landing.product_understanding_gaps
+    .includes('brand_confidence'));
+  assert.ok(renderDesignerBrief(placeholderPacket)
+    .includes('placeholder brand name'));
+  assert.ok(lBrief.includes('mobile display type obeys the dial floor'));
+  assert.ok(lBrief.includes('Tone risk'));
   console.log('ui-fix manifest tests passed');
+}
+
+// Token diet + designer isolation (2027-01-02, local staged):
+// prompt budgets, designer leak test, sector routing, normaliser
+// mechanics, gates still catch bad repairs.
+{
+  const { assembleCritiquePrompt, assembleRepairPrompt, assembleRescorePrompt,
+    normalizeRepairHtml, checkRepairDeterministic } =
+    await import('../functions/api/chat.js');
+  const ctxs = {
+    dashboard: { scope:'Desktop', isDashboard:true, hasInventory:true },
+    landing: { scope:'Desktop', isLanding:true, hasInventory:true },
+    mobile: { scope:'Mobile', screenType:'app', hasInventory:true },
+  };
+  for (const [name, ctx] of Object.entries(ctxs)) {
+    assert.ok(assembleCritiquePrompt(ctx).length < 4000, name + ' critique budget');
+    assert.ok(assembleRepairPrompt(ctx).length < 2500, name + ' designer budget');
+    assert.ok(assembleRescorePrompt(ctx).length < 3000, name + ' rescore budget');
+    const designer = assembleRepairPrompt(ctx,
+      [{ promoted:true, lesson_text:'secret lesson text' }]);
+    for (const leak of ['secret lesson text', '[core rules]', '[workbench rules]',
+        '[landing rules]', 'Grid and alignment, mandatory', '--shadow-menu',
+        'landing-slop', 'report-copy', 'deterministic gate', 'REPAIR_BASE'])
+      assert.ok(!designer.includes(leak), name + ' designer leak: ' + leak);
+  }
+  assert.ok(assembleRepairPrompt(ctxs.dashboard).includes('dashboard workbench'));
+  assert.ok(assembleRepairPrompt(ctxs.landing).includes('taste and art direction'));
+  assert.ok(assembleRepairPrompt(ctxs.mobile).includes('mobile app'));
+  assert.ok(!assembleRepairPrompt(ctxs.dashboard).includes('taste and art direction'));
+  // Normaliser mechanics: Jakarta, viewport meta, shadow tokens,
+  // badge centring, dead links, workbench weights.
+  const raw = '<!doctype html><html><head><style>body{font-family:Arial}.x{font-weight:700}</style></head>' +
+    '<body><main data-viewport="1440x900"><a href="#">Go</a><span class="badge">2</span></main></body></html>';
+  const fixed = normalizeRepairHtml(raw, ctxs.dashboard);
+  assert.ok(fixed.includes('Plus Jakarta Sans') && fixed.includes('font:inherit'));
+  assert.ok(fixed.includes('name="viewport"'));
+  assert.ok(fixed.includes('--shadow-menu') && fixed.includes('padding:2px 8px'));
+  assert.ok(!fixed.includes('href="#"') && fixed.includes('<button type="button">Go</button>'));
+  assert.ok(!fixed.includes('font-weight:700'), 'workbench weight normalised');
+  // Gates still fail a bad repair (not weakened by the diet).
+  const bad = '<main data-viewport="960x600"><style>.c{box-shadow:0 32px 64px rgba(0,0,0,.2)}</style><p>Hi</p></main>';
+  const verdict = { scope:'Desktop', viewport:{width:1440,height:900},
+    inventory:{regions:[{name:'Hero',items:['Start']}],charts:0,tables:0} };
+  assert.ok(checkRepairDeterministic(bad, verdict, ctxs.landing).length > 0,
+    'gates still catch bad repair');
+  console.log('token diet / designer isolation tests passed');
 }

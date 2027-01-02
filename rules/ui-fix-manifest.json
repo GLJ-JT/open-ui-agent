@@ -1,6 +1,6 @@
 {
   "schema": "open-ui.ui-fix-manifest.v1",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "origin": "rules/ui-fix-manifest.md",
   "runtime": "site/functions/_lib/ui-fix-manifest.mjs",
   "attribution": {
@@ -56,14 +56,33 @@
       "layout",
       "gate-shaped aesthetics"
     ],
-    "exception": "factual product constraints only (platform pattern, legal layout, fixed frame)"
+    "exception": "factual product constraints only (platform pattern, legal layout, fixed frame)",
+    "landing": [
+      "traffic_source_intent",
+      "first_3_seconds_hook",
+      "category",
+      "status_quo_enemy",
+      "transformation_desire",
+      "fear_doubt",
+      "proof",
+      "offer_terms",
+      "brand_character",
+      "visual_asset",
+      "scroll_sequence",
+      "art_direction_route",
+      "buyer_mental_model",
+      "product_understanding",
+      "product_understanding_gaps",
+      "creativity_dials",
+      "memorable_device"
+    ]
   },
   "sector_routing": {
     "divert_after": "inventory classify once",
     "parallel": true,
     "sectors": {
       "dashboard": "craft discipline: subtraction, decision sentence, rates before counts, direct labels, grey lightness, weight 400/500 one 600, colour for alarm/action, no container tax, no report copy",
-      "landing": "taste/art direction: brand and colour freedom with discipline, one idea from subject, benefit strongest, placed whitespace, labelled sample visual, never greyscale, never polish over unsubstantiated proof",
+      "landing": "attention workflow: capture attention, desire, trust, action; attention audit first; hook category transformation fear proof offer; route by traffic intent cold/social colour-field, problem-aware editorial, premium/referral minimal stronger device; colour field oversized type asymmetry allowed; slop budgets stay; mobile hero hook category primary fear visual; illustrative label before sample; nav Sign up never solid beside hero primary; never greyscale/workbench",
       "app": "mobile discipline: type floor, tap targets, density fits viewport, one primary, sequence by task",
       "form": "visible labels, one primary submit, error beside field",
       "checkout": "form discipline plus price/terms at the action",
@@ -129,5 +148,93 @@
       "label": "illustrative sample",
       "lesson": "taste designing from packet beats taste as final polish; unresolved gaps stay flagged"
     }
-  ]
+  ],
+  "landing_workflow": {
+    "purpose": "capture traffic attention, create desire, earn trust, convert a stranger; not enterprise work completion",
+    "sequence": [
+      "attention audit",
+      "hook",
+      "category",
+      "transformation",
+      "fear answered",
+      "proof beside claim",
+      "offer terms at action"
+    ],
+    "routes": {
+      "cold_social_unknown": "colour-field",
+      "problem_aware_search": "editorial",
+      "premium_referral": "minimal-premium with stronger device and sample in hero"
+    },
+    "live_parallel_routes": false,
+    "live_parallel_reason": "three live designer calls burn free quota; choose one route by intent, record losses, never blend",
+    "allowed": [
+      "brand colour field",
+      "oversized type",
+      "asymmetry",
+      "placed whitespace"
+    ],
+    "budgets_stay": [
+      "depth",
+      "container",
+      "reassurance"
+    ],
+    "mobile_hero": [
+      "hook",
+      "category",
+      "primary",
+      "fear-answering visual or label"
+    ],
+    "illustrative_label": "before sample details",
+    "nav_signup": "text or outline when hero primary exists, never solid",
+    "missing_fields": "unknown and flagged, never invented",
+    "creativity_dials": {
+      "derived_from": "traffic intent route + product risk",
+      "fields": [
+        "variance",
+        "brand_temperature",
+        "type_scale",
+        "colour_field_share_pct",
+        "asymmetry",
+        "visual_scale",
+        "motion"
+      ],
+      "cold": "variance 8 colour share 45 hot",
+      "editorial": "variance 6 colour share 20 warm",
+      "premium": "variance 4 colour share 10 cool oversized type/visual",
+      "high_risk": "variance -3 colour share halved motion none cool"
+    },
+    "allowed_moves": [
+      "brand colour field",
+      "oversized benefit type",
+      "asymmetric hero",
+      "one memorable device from subject material",
+      "sample artefact full scale",
+      "enemy named concretely",
+      "type as visual"
+    ],
+    "banned_average_patterns": [
+      "centred headline two buttons dashboard screenshot",
+      "equal feature cards before fear",
+      "logo/star strip",
+      "gradient blob glow halo",
+      "generic icons",
+      "stock smiling team",
+      "feature grid repeating headline",
+      "thin gradient script"
+    ],
+    "memorable_device": "required, from subject material, declared hook/device/fear-visual HTML comment",
+    "product_understanding_gaps": [
+      "buyer_segment",
+      "desired_identity",
+      "fear_doubt",
+      "category",
+      "integrations",
+      "activation_friction",
+      "price_terms",
+      "proof",
+      "traffic_source",
+      "visual_asset"
+    ],
+    "upstream_limit": "generic blind brief/synthesis usually supply user/job/current/desired only; gaps flagged unknown never invented"
+  }
 }

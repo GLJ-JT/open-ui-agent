@@ -24,17 +24,23 @@ const cssLines = names.map(n => `--shadow-${n}:${s[n].value};`).join('\n');
 const repairLines = names.map(n =>
   `--shadow-${n}:${s[n].value.replaceAll('rgba(17,17,19,', 'rgba(var(--shadow-rgb),')};`
 ).join('\n');
-function replaceBlock(path, start, end, body) {
+function replaceBlock(path, start, end, body, optional = false) {
   if (!existsSync(path)) return false;
   const text = readFileSync(path, 'utf8');
   const i = text.indexOf(start), j = text.indexOf(end);
-  if (i < 0 || j < 0) throw new Error(`markers missing in ${path}`);
+  if (i < 0 || j < 0) {
+    // Token diet: designer prompt no longer carries shadow tokens;
+    // mechanics live in the gates normaliser. Missing prompt
+    // markers are expected, missing CSS markers are not.
+    if (optional) return false;
+    throw new Error(`markers missing in ${path}`);
+  }
   writeFileSync(path, text.slice(0, i + start.length) + '\n' + body + '\n' + text.slice(j));
   return true;
 }
 const site = resolve(here, '..');
 replaceBlock(join(site, 'public/app.css'), '/* joe-ui:shadow:start */', '/* joe-ui:shadow:end */', cssLines);
-replaceBlock(join(site, 'functions/_lib/prompts.mjs'), '// joe-ui:shadow:start', '// joe-ui:shadow:end', repairLines);
+replaceBlock(join(site, 'functions/_lib/prompts.mjs'), '// joe-ui:shadow:start', '// joe-ui:shadow:end', repairLines, true);
 const ds = process.env.JOE_DESIGN_SYSTEM;
 if (ds && existsSync(ds)) {
   const tp = join(ds, 'tokens.json');

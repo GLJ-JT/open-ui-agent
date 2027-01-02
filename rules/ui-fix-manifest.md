@@ -7,7 +7,7 @@ schema, sector routing, designer brief, referee checklist, gates,
 evaluation protocol). Runtime slice:
 `site/functions/_lib/ui-fix-manifest.mjs`. One origin; copies are
 generated or labelled copies, never hand-maintained rivals.
-Manifest version 1.0.0. Standard rule 35 points here.
+Manifest version 1.1.0. Standard rules 35 and 36 point here.
 
 ## The one-sentence version
 
@@ -80,11 +80,36 @@ sub-sectors of each other:
   a rate, direct labels, grey lightness reading order, weight budget
   400/500 with one 600 figure, colour only for alarm or action, no
   container tax, no report copy baked into the UI.
-- **Landing / marketing.** Designer discipline is taste: brand and
-  colour freedom with discipline, one idea from the subject material,
-  benefit half of the headline strongest, whitespace placed, real or
-  labelled sample visual answering the buyer's doubt. Never greyscale,
-  never workbench rules, never polish over unsubstantiated proof.
+- **Landing / marketing.** Different workflow, different purpose:
+  capture traffic attention, create desire, earn trust, convert a
+  stranger. Packet fields: traffic source/intent, first-3-seconds
+  hook, category, status-quo enemy, transformation/desire,
+  fear/doubt, proof, offer terms, brand character, visual asset,
+  scroll sequence one question per section. Missing stays unknown.
+  Attention audit first; sequence hook, category, transformation,
+  fear answered, proof beside claim, offer at the action. One
+  art-direction route chosen by traffic intent and committed to:
+  cold/social colour-field, problem-aware editorial,
+  premium/referral minimal with a stronger device. Colour field,
+  oversized type and asymmetry allowed; slop budgets stay. Mobile
+  hero holds hook, category, primary and fear visual. Illustrative
+  label before sample details. Nav Sign up never solid beside a
+  hero primary. Creativity dials are deterministic from traffic
+  intent and product risk: variance, brand temperature, type scale,
+  colour-field share, asymmetry, visual scale, motion. Allowed
+  moves and banned average SaaS patterns are listed in the brief;
+  one memorable device from the subject material is required and
+  declared with hook and fear visual in an HTML comment. Buyer
+  mental model and product understanding gaps (segment, identity,
+  fear, category, integrations, activation friction, price, proof,
+  traffic) are flagged unknown; upstream generic brief/synthesis
+  usually cannot supply them, and polish never invents them.
+  Round2 evidence: dials work, premium only works with the forced
+  subject device, mobile display type obeys the dial floor, and a
+  placeholder brand stays a placeholder, never renamed. Tone risk
+  in a device is referee judgement, not a deterministic gate.
+  Never greyscale, never workbench, never polish over
+  unsubstantiated proof.
 - **Mobile app.** Type floor, tap targets, density that fits the
   submitted viewport, one primary action, sequence by user task.
   Mobile landing gets landing plus mobile discipline.
@@ -171,7 +196,10 @@ alarm. Lesson: the workflow came from the packet, the composition
 from the designer, the calm hierarchy from craft grammar. Honest
 loss: desktop ran long, learnings below the fold.
 
-**Duebird landing (illustrative sample).** Packet: freelancers
+**Duebird landing (illustrative sample).** Three-route test
+2027-01-02: colour-field won cold traffic attention, editorial won
+trust, minimal was cleanest and weakest. Codified workflow chooses
+route by traffic intent instead of blending. Packet: freelancers
 embarrassed to chase late invoices; benefit half of the headline was
 the weakest text on the page; unlabelled dashboard numbers; trial
 with no post-trial price. Designer at peak density chose one idea,

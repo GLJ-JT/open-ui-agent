@@ -11,7 +11,8 @@
 // check. A human promotes a candidate; only then does it enter the
 // prompt, versioned, with rollback by removing it.
 
-export const PROMPT_VERSION = 'joe-tao-v1.5';
+// v1.6: token-diet designer isolation + landing attention workflow.
+export const PROMPT_VERSION = 'joe-tao-v1.6';
 
 // Best free model first for every thinking job: critique (including
 // vision), repair and reflection. Fallback only on busy, error or

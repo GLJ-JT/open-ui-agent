@@ -519,7 +519,7 @@ export async function buildRepair({ apiKey, glmKey = null, providers = null, key
   }, heartbeatMs);
   try {
     status('preparing', `Building repair with ${labelForModel(repairOrder[0])}`,
-      'Same layout and content, only the failing parts change.');
+      'Designing from the dense packet; facts preserved, composition decided by sector.');
     verdict.viewport = sanitizeViewport(verdict.viewport, verdict.scope);
     const repairCtx = ctx || classifyScreenContext({
       scope: verdict.scope, inventory: verdict.inventory,
@@ -540,26 +540,25 @@ export async function buildRepair({ apiKey, glmKey = null, providers = null, key
       `Viewport fidelity: submitted ${vp.submitted_width || 'unknown'}x${vp.submitted_height || 'unknown'}, submitted aspect ${vp.submitted_aspect || 'unknown'}. Repair frame exactly ${vp.width}x${vp.height}, aspect ${vp.aspect}. Root declares data-viewport="${vp.width}x${vp.height}", CSS width ${vp.width}px, min-height ${vp.height}px. Wrong ratio is critical.`,
       'Completeness checklist, every item must appear or be marked unread/human-input:',
       ...inventoryChecklist(verdict.inventory).map((l) => `- ${l}`),
-      // Dashboard builder gets checklist/keep/fix only: analysis
-      // prose in the brief is how report copy leaks into the repair.
-      ...(repairCtx.isDashboard ? [] : [
-        `Critique focal: ${verdict.focal}`,
-        `Reasoning: ${verdict.reasoning}`,
-        'Evidence:', ...(verdict.evidence || []).map((e) => `- ${e}`),
-      ]),
-      `Main fix: ${verdict.fix_text}`,
-      `Inventory of submitted screen: ${JSON.stringify(verdict.inventory || {})}`,
-      verdict.dissection && repairCtx.isDashboard ? 'Dashboard sector: greyscale lightness hierarchy, red error only, brand last; kept elements first, then fixes, both named in the packet.' : '',
-      codeText ? `Original code as content source only (labels, values, controls); its arrangement is not a template to copy:\n${codeText.slice(0, 30000)}` : '',
+      // Packet firewall: critique prose, raw inventory dump and
+      // original code do not cross to the designer. The packet
+      // carries facts and judgement; composition is the designer's.
+      `Decision: ${verdict.fix_text}`, 
     ].filter(Boolean).join('\n');
     let failures = [];
     let timedOut = false;
     const maxAttempts = verdict.dissection ? 2 : 3;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const retryRule = repairCtx.isLanding
+        ? 'Fix exactly these failures and keep the chosen art-direction route: exact frame and data-viewport, hook and category in the hero, benefit strongest, one solid primary, proof beside claim or cut, terms at the action, illustrative label before sample details, no glow, nested mini-boxes or tick stack. Never greyscale or workbench.'
+        : repairCtx.isDashboard
+          ? 'Fix exactly these failures: exact frame and data-viewport, every checklist item present, chart/table count preserved, no report copy or paragraph over 12 words, filter selected/hover/focus states.'
+          : 'Fix exactly these failures: exact frame and data-viewport, every checklist item present, one primary action, readable contrast in every state.';
       const prompt = attempt === 0 ? repairBrief
         : repairBrief + '\n\nYour previous repair failed deterministic checks. Exact failures:\n' +
           failures.map((f) => `- ${f}`).join('\n') +
-          '\nRebuild the same screen fixing exactly these failures: exact frame and data-viewport, every checklist item present, chart/table count preserved, no report copy or paragraph over 12 words, filter selected/hover/focus states. Dark surfaces need --text #ffffff or #f5f5f7, --muted #c7c7cc or lighter, every element explicit token colour.';
+          '\nRebuild fixing exactly these failures. ' + retryRule +
+          ' Dark surfaces need light text tokens, every element explicit token colour.';
       let candidate = '';
       let prevRepairFailure = null;
       let geminiBusyOnly = true;

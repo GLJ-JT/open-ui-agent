@@ -1,6 +1,6 @@
 {
   "schema": "joe-ui.registry.v1",
-  "version": "1.14.0",
+  "version": "1.15.0",
   "origin": {
     "intention": "rules/joe-ui-standard.md",
     "tokens": "rules/tokens.json",
@@ -1610,6 +1610,46 @@
       "gate": null,
       "tests": [
         "ui-fix-manifest"
+      ]
+    },
+    {
+      "id": "joe-36",
+      "number": 36,
+      "title": "Landing attention workflow",
+      "intention": {
+        "file": "rules/joe-ui-standard.md",
+        "section": "Must rules",
+        "rule": 36
+      },
+      "tokens": [
+        "landing.workflow"
+      ],
+      "trigger": {
+        "screenTypes": [
+          "landing"
+        ],
+        "scopes": [
+          "Desktop",
+          "Mobile",
+          "Tablet",
+          "Unknown"
+        ],
+        "stages": [
+          "critique",
+          "repair",
+          "rescore"
+        ]
+      },
+      "promptBlocks": [
+        "landing"
+      ],
+      "gate": {
+        "id": "landing-brand",
+        "appliesWhen": "landing-brand"
+      },
+      "tests": [
+        "landing-workflow",
+        "landing-sector"
       ]
     }
   ]

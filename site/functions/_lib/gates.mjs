@@ -67,7 +67,10 @@ export function sanitizeFixHtml(html) {
 // no dead "#" links (converted to honest preview buttons). Live run
 // 2027-01-02 failed all five: dead filter, badge padding 2px grid,
 // dead # link, badge white-on-light 1.04:1, trend green 3.13:1.
-export const REPAIR_CSS_CONTRACT = `:root{--positive:#067647;--negative:#b42318;--badge-bg:#111113;--badge-text:#ffffff}
+export const REPAIR_CSS_CONTRACT = `:root{--positive:#067647;--negative:#b42318;--badge-bg:#111113;--badge-text:#ffffff;--shadow-rgb:17,17,19;--shadow-chip:0 0 0 1px rgba(var(--shadow-rgb),.05),0 1px 2px rgba(var(--shadow-rgb),.04),0 2px 6px -2px rgba(var(--shadow-rgb),.04),0 6px 14px -4px rgba(var(--shadow-rgb),.03);--shadow-composer:0 0 0 1px rgba(var(--shadow-rgb),.05),0 1px 2px rgba(var(--shadow-rgb),.04),0 2px 6px -2px rgba(var(--shadow-rgb),.035),0 6px 14px -4px rgba(var(--shadow-rgb),.03),0 12px 28px -8px rgba(var(--shadow-rgb),.025);--shadow-menu:0 0 0 1px rgba(var(--shadow-rgb),.055),0 1px 2px rgba(var(--shadow-rgb),.05),0 3px 6px -2px rgba(var(--shadow-rgb),.045),0 6px 12px -3px rgba(var(--shadow-rgb),.04),0 12px 24px -6px rgba(var(--shadow-rgb),.035),0 20px 40px -12px rgba(var(--shadow-rgb),.03);--shadow-modal:0 0 0 1px rgba(var(--shadow-rgb),.06),0 2px 4px rgba(var(--shadow-rgb),.05),0 6px 12px -3px rgba(var(--shadow-rgb),.05),0 12px 24px -6px rgba(var(--shadow-rgb),.045),0 24px 48px -12px rgba(var(--shadow-rgb),.04),0 40px 80px -20px rgba(var(--shadow-rgb),.03)}
+body{font-family:"Plus Jakarta Sans",system-ui,-apple-system,sans-serif}
+button,input,textarea,select{font:inherit}
+.chip,.tag,.pill{padding:4px 10px;display:inline-flex;align-items:center;justify-content:center}
 :where(button,a,[role="button"],select,input,textarea,[tabindex]):hover{filter:brightness(.97)}
 :where(button,a,[role="button"],select,input,textarea,[tabindex]):focus-visible{outline:2px solid var(--text,#111113);outline-offset:2px}
 .badge,.count-badge,[class*="badge"]{background:var(--badge-bg)!important;color:var(--badge-text)!important;padding:2px 8px!important;min-height:20px;display:inline-flex;align-items:center;justify-content:center}
@@ -117,6 +120,11 @@ export function normalizeRepairHtml(html, ctx = null) {
   // Dead placeholder links become honest preview buttons, never "#".
   out = out.replace(/<a\b([^>]*)\shref\s*=\s*(?:"#\s*"|'#\s*'|""|'')([^>]*)>([\s\S]*?)<\/a\s*>/gi,
     (m, before, after, inner) => `<button type="button"${before}${after}>${inner}</button>`);
+  // Viewport meta is mechanics, not design: inject when missing.
+  if (/<head[\s>]/i.test(out) && !/name\s*=\s*["']viewport["']/i.test(out)) {
+    out = out.replace(/<head([^>]*)>/i,
+      '<head$1><meta name="viewport" content="width=device-width,initial-scale=1">');
+  }
   if (!out.includes('data-joe-repair-contract')) {
     const weightCss = ctx?.isDashboard
       ? '\nb,strong{font-weight:500}' : '';
