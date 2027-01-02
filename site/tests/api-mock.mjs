@@ -800,6 +800,17 @@ console.log('rule registry trigger/gate/eval tests passed');
     assert.ok(labels.some((l) => l.includes('Blinded brief unavailable')), labels.join('|'));
     assert.ok(!labels.some((l) => l.includes('Dissection unavailable')), labels.join('|'));
     assert.ok(events.some((e) => e.type === 'verdict'), JSON.stringify(events).slice(0, 400));
+    // Interim output: early read lands after inventory, before the
+    // final verdict, honest label, no decision invented.
+    const interimAt = events.findIndex((e) => e.type === 'interim');
+    const verdictAt = events.findIndex((e) => e.type === 'verdict');
+    assert.ok(interimAt >= 0 && interimAt < verdictAt, 'interim before final verdict');
+    assert.equal(events[interimAt].interim.label, 'Early read');
+    assert.ok(events[interimAt].interim.focal.includes('Northstar'), 'interim focal from inventory');
+    assert.ok(events[interimAt].interim.focal.includes('Judgement still running'));
+    assert.ok(events[interimAt].interim.evidence.some((e) => e.includes('KPI row')));
+    assert.ok(!('decision' in events[interimAt].interim), 'interim carries no decision');
+    assert.ok(events[interimAt].interim.note.includes('Final verdict replaces this'));
     assert.ok([...store.keys()].some((k) => k.endsWith(':inv')), 'inventory cached alone');
     assert.ok(![...store.keys()].some((k) => k.endsWith(':brief')), 'failed brief not cached');
   } finally { globalThis.fetch = rf; }
@@ -1160,6 +1171,9 @@ console.log('rule registry trigger/gate/eval tests passed');
   for (const sel of ['.modelopt{','.plusitem{','.histrow{']) assert.ok(new RegExp(sel.replace('.','\\.')+'[^}]*height:48px;min-height:48px;[^}]*border-radius:14px').test(appCss), sel+' uniform 48/r14 row');
   assert.ok(appCss.includes('.lessonpill{border:0;background:#eaeaef;color:#111113;border-radius:999px;height:48px;min-height:48px'), 'lesson pills uniform 48');
   assert.ok(appCss.includes('.modalclose{flex:none;width:48px;height:48px'), 'modal close uniform 48 icon');
+  const indexOnly = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
+  assert.ok(indexOnly.includes('class="newcheckicon"') && indexOnly.includes('M21 15a3.5 3.5') && indexOnly.includes('m15.6 6.4 2 2-5.4 5.4'), 'new check icon is bubble plus pen');
+  assert.ok(!indexOnly.includes('M12 20h9'), 'new check icon no longer pen only');
   assert.ok(!appCss.includes('margin-left:-12px'), 'no off-grid ghost indent');
   // Stats group with the focal, body reads after a clear gap; brief,
   // gaze and score use greyscale text, no fill, so expanded evidence
@@ -1210,5 +1224,23 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.equal(userHistoryName('Check this UI', 'IMG_7282.webp'), 'IMG_7282.webp');
   assert.equal(userHistoryName('Check this dashboard', 'IMG_7282.webp'), 'Check this dashboard');
   assert.equal(userHistoryName('[User interrupted the previous check to send this now. Prioritise this message.]\n\nCheck nav'), 'Check nav');
+  // Interim UI: thinking stays, muted Early read card below it,
+  // focal + evidence, no actions until final, final replaces it.
+  assert.ok(appJs.includes("if (ev.type === 'interim')"), 'interim event handled');
+  assert.ok(appJs.includes('Render.interim(ev.interim || {})'), 'interim card rendered below thinking');
+  assert.ok(appJs.includes('class="interimlabel"'), 'muted Early read label');
+  assert.ok(appJs.includes('interimfocal'), 'interim focal draft');
+  assert.ok(!/interim\(it\)[\s\S]{0,900}data-action/.test(appJs), 'no actions on interim card');
+  assert.ok(appJs.includes('Render.verdict(ev.verdict, beforeImg, Render.interimEl || null)'), 'final verdict replaces interim in place');
+  assert.ok(appJs.includes('Render.clearInterim()'), 'abort clears interim, never left standing');
+  assert.ok(appCss.includes('.interimlabel{color:#5b5b62;'), 'interim label muted greyscale text');
+  assert.ok(appCss.includes('.interimfocal{font-size:20px;line-height:28px;color:#3a3a40}'), 'interim focal below final focal weight');
+  const { buildInterim } = await import('../functions/api/chat.js');
+  const early = buildInterim({ app: '', regions: [{ name: 'Header', purpose: 'nav', items: ['Home'] }],
+    unread: ['axis values blurred'] }, { scope: 'Mobile' });
+  assert.equal(early.label, 'Early read');
+  assert.ok(early.focal.includes('Header') && early.focal.includes('Judgement still running'));
+  assert.ok(early.evidence.some((e) => e.includes('Unread, not invented')));
+  assert.ok(!('decision' in early), 'buildInterim never decides');
   console.log('verdict format validation tests passed');
 }
