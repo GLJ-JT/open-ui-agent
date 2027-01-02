@@ -643,8 +643,7 @@ const Render = {
   history(records) {
     $('#history').innerHTML = records.length
       ? records.slice(0, 20).map((h, i) => `<button type="button" class="histrow" data-action="open-history-item" data-index="${i}"><span>${esc(h.name)}</span><b>${esc(h.decision === 'RUNNING' ? 'Checking' : h.decision)}</b></button>`).join('')
-      : '<p class="histempty">No checks yet</p>'
-      : '<div class="histrow"><span>No checks yet</span></div>';
+      : '<p class="histempty">No checks yet</p>';
   },
   attachments(list) {
     $('#attach').innerHTML = list.map((a, i) =>
