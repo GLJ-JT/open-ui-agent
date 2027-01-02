@@ -321,8 +321,8 @@ assert.equal(stageFailureReason({status:503},'Helium').kind,'busy');
 assert.ok(stageFailureReason({status:503},'Helium').detail.includes('Helium busy (503)'));
 assert.equal(stageFailureReason({status:429},'Hydrogen').kind,'busy');
 assert.ok(stageFailureReason({status:429},'Hydrogen').detail.includes('quota busy (429)'));
-assert.equal(stageFailureReason({timeout:true,timeoutMs:20000},'Helium').kind,'timeout');
-assert.ok(stageFailureReason({timeout:true,timeoutMs:20000},'Helium').detail.includes('timed out after 20s'));
+assert.equal(stageFailureReason({timeout:true,elapsedMs:20000},'Helium').kind,'timeout');
+assert.ok(stageFailureReason({timeout:true,elapsedMs:20000},'Helium').detail.includes('timed out upstream after 20s'));
 assert.equal(stageFailureReason({shape:true},'Flash').kind,'shape');
 assert.ok(stageFailureReason({shape:true},'Flash').detail.includes('shape invalid'));
 assert.equal(stageFailureReason({parse:true},'Flash').kind,'parse');
@@ -390,39 +390,34 @@ assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
 }
 console.log('retry label / parallel pocket tests passed');
 
-// 120s per attempt (Joe, 2027-01-02): stage cap 240s, repair cap
-// 360s, fallback reserve keeps later models alive, picked ceiling.
+// No artificial time cap (Joe, 2027-01-02): attempts run until
+// Gemini returns or errors; labels report elapsed tried time.
 {
-  const { MODEL_ATTEMPT_TIMEOUT_MS, STAGE_TOTAL_MS, REPAIR_TOTAL_MS,
-    attemptTimeoutMs } = await import('../functions/api/chat.js');
-  assert.equal(MODEL_ATTEMPT_TIMEOUT_MS, 120000);
-  assert.equal(STAGE_TOTAL_MS, 240000);
-  assert.equal(REPAIR_TOTAL_MS, 360000);
-  // Auto chain, every model hangs: 120/60/30/30 inside 240s.
-  assert.equal(attemptTimeoutMs({remainingMs:240000,laterCount:3,totalMs:240000}),120000);
-  assert.equal(attemptTimeoutMs({remainingMs:120000,laterCount:2,totalMs:240000}),60000);
-  assert.equal(attemptTimeoutMs({remainingMs:60000,laterCount:1,totalMs:240000}),30000);
-  assert.equal(attemptTimeoutMs({remainingMs:30000,laterCount:0,totalMs:240000}),30000);
-  // Picked Flash: 120/120. Picked Flash-Lite: one full 120.
-  assert.equal(attemptTimeoutMs({remainingMs:240000,laterCount:1,totalMs:240000}),120000);
-  assert.equal(attemptTimeoutMs({remainingMs:240000,laterCount:0,totalMs:240000}),120000);
-  assert.equal(stageFailureReason({timeout:true,timeoutMs:120000},'Helium').detail,
-    'Helium timed out after 120s, next model only');
-  // Thinking label states the attempt limit.
-  const details = []; const rf = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify(
+  assert.equal(stageFailureReason({status:503,elapsedMs:137000},'Helium').detail,
+    'Helium busy (503) after 137s, next model only');
+  assert.equal(stageFailureReason({shape:true,elapsedMs:42000},'Hydrogen').detail,
+    'Hydrogen reply shape invalid after 42s, next model only');
+  const details = []; const rf = globalThis.fetch; let seenSignal = 'unset';
+  globalThis.fetch = async (url, opts) => { seenSignal = opts?.signal;
+    return new Response(JSON.stringify(
     {candidates:[{content:{parts:[{text:'{"decision":"PASS","focal":"ok"}'}]}}]}),
-    {status:200, headers:{'content-type':'application/json'}});
+    {status:200, headers:{'content-type':'application/json'}}); };
   try {
     await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
       status:(s,l,d)=>details.push(d), label:'Reading sections',
       preferModel:'gemini-3.5-flash-lite', validate:(j)=>Boolean(j?.decision)});
-    assert.ok(details[0].includes('up to 120s'), details.join(' | '));
+    assert.equal(details[0], 'Separate thinking session');
+    assert.ok(!details.join(' | ').includes('up to'), details.join(' | '));
+    assert.equal(seenSignal, undefined);
   } finally { globalThis.fetch = rf; }
   const { readFileSync } = await import('node:fs');
+  const chatSrc = readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  const learningSrc = readFileSync(new URL('../src/learning.js', import.meta.url), 'utf8');
   const indexHtml = readFileSync(new URL('../public/index.html', import.meta.url), 'utf8');
-  assert.ok(indexHtml.includes('615000') && indexHtml.includes('735000'));
-  assert.ok(indexHtml.includes('Stops at 360s'));
-  assert.ok(!indexHtml.includes('105000') && !indexHtml.includes('180000'));
+  assert.ok(!chatSrc.includes('AbortSignal.timeout'));
+  assert.ok(!learningSrc.includes('AbortSignal.timeout'));
+  assert.ok(!indexHtml.includes('615000') && !indexHtml.includes('735000'));
+  assert.ok(!indexHtml.includes('Stops at'));
+  assert.ok(indexHtml.includes('No client watchdog'));
 }
-console.log('120s timeout tests passed');
+console.log('no artificial time cap tests passed');

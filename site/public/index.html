@@ -792,11 +792,10 @@ const Render = {
     else this.messages.appendChild(d);
     Preview.mount(d); this.scroll(); return d;
   },
-  repairHeartbeat(elapsedS, limitS) {
+  repairHeartbeat(elapsedS) {
     const el = this.lastVerdictEl &&
       this.lastVerdictEl.querySelector('[data-repair-elapsed]');
-    if (el) el.textContent =
-      `${elapsedS}s elapsed. Stops at ${limitS}s, then you can try repair again.`;
+    if (el) el.textContent = `${elapsedS}s elapsed.`;
   },
   dissection(v) {
     const d=v.dissection; if(!d) return '';
@@ -846,11 +845,11 @@ const Render = {
       ${(v.evidence || []).length ? `<div class="evidence">${v.evidence.map((e, i) =>
         `<div class="evrow"><b>${i + 1}</b><span>${esc(e)}</span></div>`).join('')}</div>` : ''}
       ${v.fix_text ? `<p class="body">Fix: ${esc(v.fix_text)}</p>` : ''}
-      <div class="evidence repairpending"><div class="evrow"><b>…</b><span><b>Building repair.</b> <span data-repair-elapsed>Same layout and content, only the failing parts change. Stops at 360s.</span></span></div></div>
+      <div class="evidence repairpending"><div class="evrow"><b>…</b><span><b>Building repair.</b> <span data-repair-elapsed>Same layout and content, only the failing parts change.</span></span></div></div>
       <div class="actions"><button class="ghost" data-action="reject">Reject</button></div>`;
     if (v.decision === 'FAIL' && !v.sample && (v.repair_status === 'failed' || v.repair_status === 'timeout')) extra = `
       <div class="evidence"><div class="evrow"><b>!</b><span>${v.repair_status === 'timeout'
-        ? '<b>Repair timed out.</b> The repair model did not finish in 360 seconds, so no repair is shown. The critique above stands.'
+        ? '<b>Repair timed out upstream.</b> Gemini did not return a repair, so no repair is shown. The critique above stands.'
         : '<b>Repair failed its own check.</b> The rebuilt screen still had unreadable text, so no repair is shown for approval.'}</span></div>
       ${(v.repair_failures || []).map(f => `<div class="evrow"><b>·</b><span>${esc(f)}</span></div>`).join('')}</div>
       <div class="critiquebody" hidden>
@@ -895,22 +894,10 @@ const Controller = {
     this.setBusy(true);
     const t = Render.thinkingStart();
     if (run) run.thinking = t;
-    // Client watchdog, backstop to the server deadlines: 120s per
-    // model attempt, 240s per stage. Repair gets 615s from critique
-    // (360s repair + 240s rescore + 15s buffer); a check with no
-    // critique gets 735s (parallel pockets 240s + synthesis 240s +
-    // critique fallback 240s + 15s buffer). Nothing loads forever.
-    const startedAt = Date.now();
-    let critiqueAt = opts.repairOnly ? startedAt : 0;
-    const watchdog = setInterval(() => {
-      if (!run || run.controller.signal.aborted) return;
-      const now = Date.now();
-      if (critiqueAt && now - critiqueAt > 615000) {
-        run.watchdog = 'repair'; run.controller.abort();
-      } else if (!critiqueAt && now - startedAt > 735000) {
-        run.watchdog = 'check'; run.controller.abort();
-      }
-    }, 5000);
+    // No client watchdog and no artificial time cap: a check runs
+    // until Gemini returns or errors. The stop button aborts it.
+    // Cloudflare/Gemini platform limits may still cut a very long
+    // request; that surfaces as an error, never a fake result.
     try {
       for await (const ev of stream) {
         if (run && run.controller.signal.aborted) break;
@@ -922,7 +909,7 @@ const Controller = {
           Render.thinkingStep(t, ev.label, detail);
         }
         if (ev.type === 'heartbeat') {
-          Render.repairHeartbeat(ev.elapsed_s, ev.limit_s);
+          Render.repairHeartbeat(ev.elapsed_s);
           const small = t.inner.querySelector('.step.current small');
           if (small) small.textContent = ev.detail;
         }
@@ -932,7 +919,6 @@ const Controller = {
         }
         if (ev.type === 'critique') {
           // Verdict now, repair updates the same card when it lands.
-          critiqueAt = Date.now();
           Render.verdict(ev.verdict, beforeImg);
           const history = [{ name: ev.historyName, decision: ev.verdict.decision }, ...Store.state.history];
           Store.set({ history }); Persistence.save(history); Render.history(history);
@@ -948,24 +934,14 @@ const Controller = {
           Store.set({ history }); Persistence.save(history); Render.history(history);
         }
       }
-      if (run && run.controller.signal.aborted && !run.watchdog) await Render.thinkingDone(t, true);
+      if (run && run.controller.signal.aborted) await Render.thinkingDone(t, true);
     } catch (err) {
-      if (run && run.watchdog === 'repair' && Render.lastVerdict) {
-        Render.verdict({ ...Render.lastVerdict, fix_html: '', repair_status: 'timeout',
-          repair_failures: ['Repair did not finish within 360 seconds. The critique above stands.'] },
-          beforeImg, Render.lastVerdictEl);
-        await Render.thinkingDone(t);
-      } else if (run && run.watchdog === 'check') {
-        await Render.thinkingDone(t);
-        Render.agent(`<div class="focal">Check timed out.</div><p class="body">The free model did not answer. Nothing was faked. Try again.</p>`);
-      } else if (err && err.name === 'AbortError') {
+      if (err && err.name === 'AbortError') {
         await Render.thinkingDone(t, true);
       } else {
         await Render.thinkingDone(t);
         Render.agent(`<div class="focal">Check did not run.</div><p class="body">${esc(err && err.message || 'Try again.')}</p>`);
       }
-    } finally {
-      clearInterval(watchdog);
     }
   },
   async runItem(item) {

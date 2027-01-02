@@ -2,7 +2,7 @@
 
 Origin. This file and `rules/tokens.json` in `GLJ-JT/open-ui-agent` are the single source of truth for Joe Tao UI rules. Origin wins every conflict. Portfolio copies, design-system copies, site CSS and repair prompt lines are generated from here by `site/scripts/sync-joe-ui.mjs`. Never edit a copy.
 
-Version 1.8.0. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
+Version 1.8.1. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
 
 ## Must rules
 
@@ -61,17 +61,6 @@ blind brief ─┘        ─> greyscale workbench redesign ─> rescore
 6. **Rescore and threshold.** Only after redesign, exactly the same rubric parts under the same model standard. Pass is improvement of 15 or more AND no critical issue, not an absolute mark. Maximum 2 redesign iterations. Still failing: present final UI, problems, critical issues, and label where professional human input is needed.
 7. **Scope locked.** Desktop supplied, desktop only; mobile supplied, mobile only.
 
-### Timeout budgets
+### Model timing, no artificial cap
 
-Free models only, best first Helium, Hydrogen, Flash, Flash-Lite. 120s per model attempt inside a 240s stage cap, 30s reserved per later fallback so a hung model cannot starve the chain. A picked model is a ceiling: earlier models are skipped entirely, fallback only goes down from the pick, picked Flash attempts run 120/120s and picked Flash-Lite gets one full 120s attempt. Retry thinking lines name the exact failure and attempt limit: busy (503), quota busy (429), timed out after Ns, reply shape invalid, reply not valid JSON, network or upstream error. Never one vague combined label.
-
-| Stage | Budget | Attempts if every model hangs |
-|---|---|---|
-| Inventory, parallel pocket | 240s | 120/60/30/30s |
-| Blinded brief, parallel pocket | 240s | 120/60/30/30s |
-| Synthesis, gaze, score, keep/fix | 240s | 120/60/30/30s |
-| Critique fallback if dissection fails | 240s | 120/60/30/30s |
-| Redesign repair, heartbeat every 10s | 360s total | 120s per attempt |
-| Rescore, same rubric | 240s | 120/60/30/30s |
-
-Parallel pockets wall time is the slower pocket, 240s worst case, not inventory plus brief. Critique is shown before redesign starts, so the user never waits on repair to see the verdict. Client watchdog is 735s before critique (parallel pockets + synthesis + critique fallback + buffer) and 615s from critique (360s repair + 240s rescore + buffer); nothing loads forever.
+Free models only, best first Helium, Hydrogen, Flash, Flash-Lite. No artificial model time cap (Joe, 2027-01-02): each attempt runs until Gemini returns or errors. No per-attempt abort, no stage cap, no repair cap, no client watchdog. A picked model is a ceiling: earlier models are skipped entirely, fallback only goes down from the pick. Retry thinking lines name the exact failure and how long that model actually tried: busy (503) after Ns, quota busy (429) after Ns, timed out upstream after Ns, reply shape invalid after Ns, reply not valid JSON after Ns, network or upstream error after Ns. Never an "up to" limit, never one vague combined label. Repair heartbeat every 10s reports elapsed time only. The user stop button aborts a run at any point. Honest limit: Cloudflare or Gemini platform limits may still cut a very long request or stream; when that happens the error is labelled with elapsed time and nothing is faked. Parallel pockets wall time is the slower pocket, not inventory plus brief. Critique is shown before redesign starts, so the user never waits on repair to see the verdict.

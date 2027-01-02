@@ -36,7 +36,7 @@ Flash-Lite fallback on busy or timeout. Paid Gemini stays blocked.
 A picked model is a ceiling: earlier models are skipped entirely,
 fallback only goes down from the pick.
 
-## Dashboard dissection sequence and timeout budgets
+## Dashboard dissection sequence and model timing
 
 Parallel only where pockets are independent; dependent stages wait.
 
@@ -46,26 +46,17 @@ inventory  ─┐
 blind brief ─┘        ─> greyscale workbench redesign ─> rescore
 ```
 
-| Stage | Budget | Attempts if every model hangs |
-|---|---|---|
-| Inventory, parallel pocket | 240s | 120/60/30/30s |
-| Blinded brief, parallel pocket | 240s | 120/60/30/30s |
-| Synthesis, gaze, score, keep/fix | 240s | 120/60/30/30s |
-| Critique fallback if dissection fails | 240s | 120/60/30/30s |
-| Redesign repair, heartbeat every 10s | 360s total | 120s per attempt |
-| Rescore, same rubric | 240s | 120/60/30/30s |
-
-120s per model attempt inside a 240s stage cap, 30s reserved per
-later fallback so a hung model cannot starve the chain. A picked
-model is a ceiling: picked Flash attempts run 120/120s, picked
-Flash-Lite gets one full 120s attempt. Retry thinking lines name
-the exact failure and the attempt limit: busy (503), quota busy
-(429), timed out after Ns, reply shape invalid, reply not valid
-JSON, network or upstream error. Pass is rescore improvement of
-15 or more AND no critical issue, maximum 2 redesign iterations.
-Critique shows before redesign. Client watchdog: 735s before
-critique (parallel pockets + synthesis + fallback, plus buffer),
-615s from critique (360s repair + 240s rescore, plus buffer).
+No artificial model time cap (Joe, 2027-01-02): each attempt runs
+until Gemini returns or errors, with no `AbortSignal.timeout`, no
+stage cap and no client watchdog. Thinking retry lines report how
+long the previous model actually tried, for example "Helium busy
+(503) after 137s, next model only", never an "up to" limit. Repair
+heartbeat every 10s reports elapsed time only. The user stop button
+still aborts a run. Honest limit: Cloudflare or Gemini platform
+limits may still cut a very long request; that surfaces as an
+upstream error or timeout, labelled with elapsed time, never faked.
+Pass is rescore improvement of 15 or more AND no critical issue,
+maximum 2 redesign iterations. Critique shows before redesign.
 Origin rule: `rules/joe-ui-standard.md`.
 
 Font note: Plus Jakarta Sans loads from joetao.me font files, the

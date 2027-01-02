@@ -3,7 +3,7 @@
 //   {type:'status',stage,label,detail} real pipeline stages, in order
 //   {type:'critique',verdict:{...repair_status:'building'},historyName}
 //     FAIL verdict shown immediately, repair is a separate stage
-//   {type:'heartbeat',stage:'repair',elapsed_s,limit_s} every 10s in repair
+//   {type:'heartbeat',stage:'repair',elapsed_s} every 10s in repair
 //   {type:'repair',verdict:{...}} repair passed, failed or timed out
 //   {type:'verdict',verdict:{...},historyName} PASS/ESCALATE, then done
 //   {type:'error',message}
@@ -48,22 +48,12 @@ const MAX_CODE_CHARS = 200_000;
 const MAX_MESSAGE_CHARS = 2000;
 const RATE_WINDOW_MS = 60 * 1000;
 const RATE_MAX_REQUESTS = 12;
-// Model deadlines (Joe, 2027-01-02): 120s per attempt. A stage is
-// capped at 240s so fallback still gets time: Auto attempts are
-// 120/60/30/30s if every model hangs, a picked Flash gets 120/120s,
-// picked Flash-Lite gets the full 120s and no earlier model runs.
-// Repair is capped at 360s across attempts and gate rebuilds,
-// heartbeat status every 10s. Env overrides only ever shorten these
-// (simulated-hang tests), never extend past the caps.
-export const MODEL_ATTEMPT_TIMEOUT_MS = 120_000;
-export const STAGE_TOTAL_MS = 240_000;
-const REPAIR_MODEL_TIMEOUT_MS = MODEL_ATTEMPT_TIMEOUT_MS;
-export const REPAIR_TOTAL_MS = 360_000;
+// No artificial model time cap (Joe, 2027-01-02): an attempt runs
+// until Gemini returns or errors. Thinking labels report how long
+// the previous model actually tried, never an 'up to' limit. The
+// user stop button still aborts; Cloudflare/Gemini platform limits
+// may still cut a very long request, and that is labelled as such.
 const REPAIR_HEARTBEAT_MS = 10_000;
-const cappedMs = (value, cap, floor) => {
-  const n = Number(value);
-  return Number.isFinite(n) && n > 0 ? Math.max(floor, Math.min(cap, n)) : cap;
-};
 // Best-effort only: Workers isolates are ephemeral and per-colo.
 const rateBuckets = new Map();
 
@@ -90,25 +80,19 @@ export function modelOrder(preferModel) {
 // so they must never be collapsed into one vague retry label.
 export function stageFailureReason(err, prevModelLabel) {
   const who = prevModelLabel || 'Previous model';
-  const secs = err?.timeoutMs ? ` after ${Math.max(1, Math.round(err.timeoutMs / 1000))}s` : '';
-  if (err?.shape) return { kind: 'shape', detail: `${who} reply shape invalid, next model only` };
-  if (err?.parse) return { kind: 'parse', detail: `${who} reply was not valid JSON, next model only` };
-  if (err?.timeout) return { kind: 'timeout', detail: `${who} timed out${secs}, next model only` };
+  const triedMs = err?.elapsedMs ?? err?.timeoutMs;
+  const tried = Number.isFinite(triedMs) ? ` after ${Math.max(1, Math.round(triedMs / 1000))}s` : '';
+  if (err?.shape) return { kind: 'shape', detail: `${who} reply shape invalid${tried}, next model only` };
+  if (err?.parse) return { kind: 'parse', detail: `${who} reply was not valid JSON${tried}, next model only` };
   const code = Number(err?.status) || 0;
-  if (code === 503) return { kind: 'busy', detail: `${who} busy (503), next model only` };
-  if (code === 429) return { kind: 'busy', detail: `${who} quota busy (429), next model only` };
-  if (code === 504) return { kind: 'network', detail: `${who} network error, next model only` };
-  if (code >= 500) return { kind: 'upstream', detail: `${who} upstream error (${code}), next model only` };
-  if (code) return { kind: 'error', detail: `${who} error (${code}), next model only` };
-  return { kind: 'error', detail: `${who} failed, next model only` };
-}
-// Reserve 30s for each later fallback inside a stage/repair total,
-// so the first attempt can use its full 120s without starving the
-// chain. Fast busy/shape failures hand their unused time onward.
-export function attemptTimeoutMs({ remainingMs, laterCount, totalMs,
-  attemptMs = MODEL_ATTEMPT_TIMEOUT_MS }) {
-  const reserveEach = Math.min(30_000, Math.floor(totalMs / 8));
-  return Math.max(0, Math.min(attemptMs, remainingMs - reserveEach * laterCount));
+  const upstreamTimeout = err?.timeout || (code === 504 && /DEADLINE|timed? ?out/i.test(String(err?.raw || '')));
+  if (upstreamTimeout) return { kind: 'timeout', detail: `${who} timed out upstream${tried}, next model only` };
+  if (code === 503) return { kind: 'busy', detail: `${who} busy (503)${tried}, next model only` };
+  if (code === 429) return { kind: 'busy', detail: `${who} quota busy (429)${tried}, next model only` };
+  if (code === 504) return { kind: 'network', detail: `${who} network error${tried}, next model only` };
+  if (code >= 500) return { kind: 'upstream', detail: `${who} upstream error (${code})${tried}, next model only` };
+  if (code) return { kind: 'error', detail: `${who} error (${code})${tried}, next model only` };
+  return { kind: 'error', detail: `${who} failed${tried}, next model only` };
 }
 
 const JOE_THINKING = `Joe Tao thinking model, this is how you judge:
@@ -279,7 +263,8 @@ export { JOE_THINKING, REPAIR_SHAPE };
 // generateContent, not Interactions: image input over Interactions hung
 // past 280s in live testing; inlineData here is the route the local
 // image-referee already proves. responseMimeType forces JSON verdicts.
-async function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144, timeoutMs = MODEL_ATTEMPT_TIMEOUT_MS) {
+async function callGemini(apiKey, model, parts, systemInstruction, maxOutputTokens = 6144) {
+  const startedAt = Date.now();
   let response;
   try {
     response = await fetch(
@@ -287,9 +272,8 @@ async function callGemini(apiKey, model, parts, systemInstruction, maxOutputToke
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-        // Hard abort: the upstream fetch dies at the deadline, the
-        // stream never waits on a hung model indefinitely.
-        signal: AbortSignal.timeout(timeoutMs),
+        // No signal, no artificial cap: wait for Gemini to return
+        // or error. User stop aborts the client request instead.
         body: JSON.stringify({
           contents: [{ parts }],
           systemInstruction: { parts: [{ text: systemInstruction }] },
@@ -298,16 +282,15 @@ async function callGemini(apiKey, model, parts, systemInstruction, maxOutputToke
       }
     );
   } catch (err) {
-    const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-    throw { status: 504, timeout: timedOut, timeoutMs, raw: String(err?.name || err) };
+    throw { status: 504, elapsedMs: Date.now() - startedAt, raw: String(err?.name || err) };
   }
   const raw = await response.text();
-  if (!response.ok) throw { status: response.status, raw: raw.slice(0, 400) };
+  if (!response.ok) throw { status: response.status, elapsedMs: Date.now() - startedAt, raw: raw.slice(0, 400) };
   let data;
   try {
     data = JSON.parse(raw);
   } catch {
-    throw { status: 502, raw: 'unparseable Gemini response' };
+    throw { status: 502, elapsedMs: Date.now() - startedAt, raw: 'unparseable Gemini response' };
   }
   const outParts = data?.candidates?.[0]?.content?.parts || [];
   return outParts.map((part) => part.text || '').join('').trim();
@@ -924,31 +907,24 @@ export function sanitizeDissection(d) {
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
-export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,totalMs=STAGE_TOTAL_MS,validate=null,coerce=null,preferModel=null}) {
+export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,validate=null,coerce=null,preferModel=null}) {
   const order = modelOrder(preferModel);
-  // 120s per attempt inside a 240s stage cap. Reserve 30s per later
-  // fallback: Auto hangs run 120/60/30/30s, picked Flash 120/120s,
-  // picked Flash-Lite one full 120s attempt. Fast failures hand
-  // unused time onward. One attempt per model, no same-model retry.
-  const deadline=Date.now()+totalMs;
+  // No time cap: each attempt runs until Gemini returns or errors.
+  // One attempt per model, no same-model retry.
   let lastErr=null;
-  let prevFailure=null; // {kind, detail} of the model before this one
+  let prevFailure=null;
   for(let i=0;i<order.length;i++){
     const model=order[i];
-    const timeoutMs=attemptTimeoutMs({remainingMs:deadline-Date.now(),
-      laterCount:order.length-i-1,totalMs});
-    if(timeoutMs<2500 && i<order.length-1) continue;
-    if(deadline-Date.now()<2500) break;
+    const attemptStartedAt=Date.now();
     try{
       status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
-        i===0?`Separate thinking session, up to ${Math.round(timeoutMs/1000)}s`
-          :`${prevFailure.detail}, up to ${Math.round(timeoutMs/1000)}s`);
-      const text=await callGemini(apiKey,model,parts,system,maxTokens,Math.max(2500,timeoutMs));
+        i===0?'Separate thinking session':prevFailure.detail);
+      const text=await callGemini(apiKey,model,parts,system,maxTokens);
       let json;
       try { json=parseModelJson(text); }
-      catch (parseErr) { throw Object.assign(parseErr,{parse:true}); }
-      if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true}); }
-      else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true});
+      catch (parseErr) { throw Object.assign(parseErr,{parse:true,elapsedMs:Date.now()-attemptStartedAt}); }
+      if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt}); }
+      else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true,elapsedMs:Date.now()-attemptStartedAt});
       return {json,model};
     }catch(err){ lastErr=err;
       prevFailure=stageFailureReason(err,MODEL_LABEL[model]);
@@ -961,22 +937,14 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
 }
 
 // Separate repair generation: critique model judged and inventoried,
-// stronger text model rebuilds the same screen. Bounded by a total
-// deadline shared across models and contrast-gate rebuilds, so the
-// worst case is repair_status 'timeout' at the limit, never forever.
-// The After must pass the critique it answers before Approve exists.
-// If it cannot, no fake simplified After is shown.
+// stronger text model rebuilds the same screen. No artificial time
+// cap: attempts run until Gemini returns or errors, heartbeat
+// reports elapsed time, user stop aborts. The After must pass the
+// critique it answers before Approve exists. If it cannot, no fake
+// simplified After is shown.
 async function buildRepair({ apiKey, verdict, codeText, status, emit, env, preferModel = null }) {
-  const totalMs = cappedMs(env?.OPEN_UI_REPAIR_TOTAL_MS, REPAIR_TOTAL_MS, 1000);
-  const modelMs = cappedMs(env?.OPEN_UI_REPAIR_MODEL_MS, REPAIR_MODEL_TIMEOUT_MS, 500);
-  const heartbeatMs = cappedMs(env?.OPEN_UI_REPAIR_HEARTBEAT_MS, REPAIR_HEARTBEAT_MS, 250);
-  const limitS = Math.round(totalMs / 1000);
+  const heartbeatMs = REPAIR_HEARTBEAT_MS;
   const startedAt = Date.now();
-  const deadline = startedAt + totalMs;
-  const remaining = () => deadline - Date.now();
-  // Relative floors so shortened test budgets behave like production.
-  const minCallMs = Math.min(3000, Math.max(250, totalMs * 0.05));
-  const rebuildFloorMs = Math.min(15000, totalMs * 0.2);
   const repairOrder = modelOrder(preferModel);
   let currentRepairModel = repairOrder[0];
   const heartbeat = setInterval(() => {
@@ -984,14 +952,14 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
       emit({
         type: 'heartbeat', stage: 'repair',
         label: `Building repair with ${MODEL_LABEL[currentRepairModel]}`, 
-        detail: `${Math.round((Date.now() - startedAt) / 1000)}s elapsed, stops at ${limitS}s`,
-        elapsed_s: Math.round((Date.now() - startedAt) / 1000), limit_s: limitS,
+        detail: `${Math.round((Date.now() - startedAt) / 1000)}s elapsed`,
+        elapsed_s: Math.round((Date.now() - startedAt) / 1000),
       });
     } catch { /* stream closed */ }
   }, heartbeatMs);
   try {
     status('preparing', `Building repair with ${MODEL_LABEL[repairOrder[0]]}`,
-      `Same layout and content, only the failing parts change. Stops at ${limitS}s.`);
+      'Same layout and content, only the failing parts change.');
     verdict.viewport = sanitizeViewport(verdict.viewport, verdict.scope);
     const vp = verdict.viewport;
     const repairBrief = [
@@ -1011,7 +979,6 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
     let timedOut = false;
     const maxAttempts = verdict.dissection ? 2 : 3;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
-      if (remaining() <= minCallMs) { timedOut = true; break; }
       const prompt = attempt === 0 ? repairBrief
         : repairBrief + '\n\nYour previous repair failed deterministic checks. Exact failures:\n' +
           failures.map((f) => `- ${f}`).join('\n') +
@@ -1020,33 +987,27 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
       let prevRepairFailure = null;
       for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
         const model = repairOrder[modelIndex];
-        if (remaining() <= minCallMs) { timedOut = true; break; }
-        // 120s per repair attempt inside the 360s repair cap, with
-        // 30s reserved per later fallback (scaled for test budgets).
-        const timeoutMs = attemptTimeoutMs({ remainingMs: remaining(),
-          laterCount: repairOrder.length - modelIndex - 1,
-          totalMs: Math.min(totalMs, STAGE_TOTAL_MS), attemptMs: modelMs });
-        if (timeoutMs < minCallMs) continue;
         currentRepairModel = model;
         if (attempt > 0 || model !== repairOrder[0]) {
           status('preparing',
             attempt > 0 ? `Rebuilding repair with ${MODEL_LABEL[model]}` : `Building repair with ${MODEL_LABEL[model]}`,
             attempt > 0 ? 'Fixing the exact failures'
-              : `${prevRepairFailure ? prevRepairFailure.detail.replace(', next model only', '') : 'Previous model failed'}. Stops at ${limitS}s.`);
+              : `${prevRepairFailure ? prevRepairFailure.detail.replace(', next model only', '') : 'Previous model failed'}.`);
         }
         try {
-          const text = await callGemini(apiKey, model, [{ text: prompt }], REPAIR_SHAPE, 6144, timeoutMs);
+          const repairAttemptStartedAt = Date.now();
+          const text = await callGemini(apiKey, model, [{ text: prompt }], REPAIR_SHAPE, 6144);
           let parsed;
           try { parsed = parseModelJson(text); }
-          catch (parseErr) { throw Object.assign(parseErr, { parse: true }); }
+          catch (parseErr) { throw Object.assign(parseErr, { parse: true, elapsedMs: Date.now() - repairAttemptStartedAt }); }
           candidate = sanitizeFixHtml(parsed.fix_html);
-          if (!candidate) throw Object.assign(new Error('repair shape invalid: no fix_html'), { shape: true });
+          if (!candidate) throw Object.assign(new Error('repair shape invalid: no fix_html'), { shape: true, elapsedMs: Date.now() - repairAttemptStartedAt });
           verdict.repair_model = MODEL_LABEL[model]; break;
         } catch (err) {
           prevRepairFailure = stageFailureReason(err, MODEL_LABEL[model]);
-          if (err?.timeout) timedOut = true;
+          if (stageFailureReason(err, MODEL_LABEL[model]).kind === 'timeout') timedOut = true;
           console.warn(`[OpenUIAgent] repair ${model} failed:`,
-            String(err?.status || err).slice(0, 120), err?.timeout ? '(timeout)' : '');
+            String(err?.status || err).slice(0, 120));
         }
       }
       if (!candidate) {
@@ -1116,17 +1077,13 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
       }
       failures = [...detCriticals, ...gate.failures];
       status('checking', 'Repair failed its own check',
-        `${failures.length} deterministic failure${failures.length === 1 ? '' : 's'}: ${failures[0] || ''}${attempt < maxAttempts - 1 && remaining() > rebuildFloorMs ? ', rebuilding' : ''}`);
-      if (remaining() <= rebuildFloorMs) break;
+        `${failures.length} deterministic failure${failures.length === 1 ? '' : 's'}: ${failures[0] || ''}${attempt < maxAttempts - 1 ? ', rebuilding' : ''}`);
     }
     if (verdict.repair_status !== 'passed') {
       verdict.fix_html = '';
-      const outOfTime = timedOut && remaining() <= rebuildFloorMs;
-      verdict.repair_status = outOfTime ? 'timeout' : 'failed';
-      verdict.repair_failures = (outOfTime
-        ? [`Repair did not finish within ${limitS} seconds. The critique above stands.`]
-        : failures).slice(0, 4);
-      status('checking', outOfTime ? 'Repair timed out' : 'Repair failed its own check',
+      verdict.repair_status = timedOut ? 'timeout' : 'failed';
+      verdict.repair_failures = failures.slice(0, 4);
+      status('checking', timedOut ? 'Repair timed out upstream' : 'Repair failed its own check',
         'No repair shown for approval. Try repair again.');
     }
     return verdict;

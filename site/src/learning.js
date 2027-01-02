@@ -21,8 +21,7 @@ import {
 import { EVAL_CASES, scoreEvalAnswer, summariseEval } from '../functions/_lib/eval-cases.mjs';
 import { shouldReflect, reflectionPrompt, parseReflection, evalPrompt } from '../functions/_lib/reflection.mjs';
 
-const MODEL_TIMEOUT_MS = 120_000; // 120s per attempt, Joe 2027-01-02
-
+// No artificial model time cap (Joe, 2027-01-02): wait for Gemini.
 async function callGemini(env, prompt, fetchImpl) {
   const apiKey = String(env.OPEN_UI_AGENT || env.GEMINI_API_KEY || '').trim();
   if (!apiKey) throw new Error('OPEN_UI_AGENT secret not set on worker');
@@ -34,7 +33,6 @@ async function callGemini(env, prompt, fetchImpl) {
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-          signal: AbortSignal.timeout(MODEL_TIMEOUT_MS),
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
             generationConfig: { responseMimeType: 'application/json', maxOutputTokens: 1024 },
