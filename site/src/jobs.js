@@ -26,7 +26,8 @@
 import { onRequestPost as chatPost } from '../functions/api/chat.js';
 
 export const JOB_TTL_SECONDS = 60 * 60;
-export const JOB_STALE_MS = 90 * 1000;
+export const JOB_STALE_MS = 180 * 1000;
+export const JOB_HEARTBEAT_MS = 10 * 1000;
 const FLUSH_MS = 2000;
 
 const jobKey = (id) => `job:${id}`;
@@ -62,6 +63,12 @@ async function runJob(env, id, origin) {
   record.updated_at = Date.now();
   let lastFlush = 0;
   let dirty = false;
+  // Heartbeat independent of events: a long model call emits no
+  // status for minutes, and updated_at only moved on event flush,
+  // so a live run looked interrupted at 90s (2027-01-02, 96s).
+  // Ping events from chat are also ignored below. Flush the
+  // heartbeat every 10s so stale means actually stopped.
+  const heartbeat = setInterval(() => { dirty = true; flush(true); }, JOB_HEARTBEAT_MS);
   const flush = async (force = false) => {
     if (!dirty && !force) return;
     if (!force && Date.now() - lastFlush < FLUSH_MS) return;
@@ -119,6 +126,7 @@ async function runJob(env, id, origin) {
     record.status = 'error';
     console.error('[OpenUIAgent] job failed:', String(err?.message || err).slice(0, 200));
   } finally {
+    clearInterval(heartbeat);
     dirty = true;
     await flush(true);
     try { await env.EPISODES.delete(payloadKey(id)); } catch { /* TTL cleans up */ }

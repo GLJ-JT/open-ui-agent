@@ -622,3 +622,18 @@ console.log('server job tests passed');
   }
 }
 console.log('rule registry trigger/gate/eval tests passed');
+
+// Background interrupted fix: heartbeat, direct default, stage cache, 429 jump.
+{
+  const fs = await import('node:fs');
+  const jobsSrc = fs.readFileSync(new URL('../src/jobs.js', import.meta.url), 'utf8');
+  const appSrc = fs.readFileSync(new URL('../public/app.js', import.meta.url), 'utf8');
+  const chatSrc2 = fs.readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  const stagesSrc = fs.readFileSync(new URL('../functions/_lib/stages.mjs', import.meta.url), 'utf8');
+  assert.ok(jobsSrc.includes('JOB_HEARTBEAT_MS') && jobsSrc.includes('setInterval'), 'job heartbeat interval');
+  assert.ok(jobsSrc.includes('180 * 1000'), 'stale window beyond heartbeat');
+  assert.ok(appSrc.includes('yield* this.checkDirect(payload, signal)'), 'direct stream default');
+  assert.ok(chatSrc2.includes('stage:${cacheKey.slice(6)}'), 'stage cache key');
+  assert.ok(stagesSrc.includes('going straight to Flash-Lite'), '429 fast fallback');
+  console.log('background interrupted fix tests passed');
+}

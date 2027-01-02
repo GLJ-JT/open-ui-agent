@@ -312,7 +312,23 @@ export async function onRequestPost({ request, env }) {
             const inventoryParts = imagePart
               ? [{ text: `Inventory this ${scopeHint} screen. Labels, values, regions only.` }, imagePart]
               : [{ text: `Inventory this UI code. Labels, values, regions only.\n\nCODE:\n${codeText.slice(0, 40000)}` }];
-            const [invResult, briefResult] = await Promise.allSettled([
+            // Stage cache: inventory+brief are the expensive reading
+            // pockets. Cache them in KV keyed by the same screen hash
+            // so an interrupted run reruns synthesis only, not the
+            // whole pipeline. 1 day TTL, labelled in thinking.
+            const stageCacheKey = cacheKey ? `stage:${cacheKey.slice(6)}` : null;
+            let cachedStages = null;
+            if (stageCacheKey && env.EPISODES) {
+              try { const raw = await env.EPISODES.get(stageCacheKey);
+                if (raw) cachedStages = JSON.parse(raw); } catch { /* rerun */ }
+            }
+            if (cachedStages?.inv && cachedStages?.brief) {
+              status('measuring','Reading sections from stage cache','Same screen, inventory and brief reused, synthesis reruns');
+            }
+            const [invResult, briefResult] = cachedStages?.inv && cachedStages?.brief
+              ? [{ status:'fulfilled', value:{ json:cachedStages.inv, model:'gemini-3.5-flash-lite' } },
+                 { status:'fulfilled', value:{ json:cachedStages.brief, model:'gemini-3.5-flash-lite' } }]
+              : await Promise.allSettled([
               callStage({apiKey,status,preferModel,stageKind:'inventory',label:'Reading sections',
                 parts:inventoryParts, system:INVENTORY_SHAPE, maxTokens:1800,
                 coerce:coerceInventoryStage}),
@@ -341,6 +357,11 @@ export async function onRequestPost({ request, env }) {
               hasCode: Boolean(codeText) });
             rulePacks = selectRulePacks({ ctx, message, codeText, hasImage: Boolean(imagePart) });
             systemInstruction = critiqueSystem(ctx, rulePacks);
+            if (stageCacheKey && env.EPISODES && !cachedStages) {
+              try { await env.EPISODES.put(stageCacheKey,
+                JSON.stringify({ inv: invStage.json, brief: briefStage.json }),
+                { expirationTtl: 24 * 60 * 60 }); } catch { /* cache only */ }
+            }
             const lowFields=lowConfidenceBriefFields(briefStage.json);
             if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
             status('judging','Synthesising data and context','After inventory and brief: ideal, predicted gaze, score, then keep and fix');

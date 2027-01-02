@@ -248,29 +248,13 @@ const Transport = {
       }
     }
   },
-  // Server job: submit, poll events, leave and reconnect by job id.
-  // Falls back to the direct stream when KV jobs are not configured.
-  async *checkJob(payload, signal) {
-    let res;
-    try {
-      res = await fetch('/api/jobs', { method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload), signal });
-    } catch (err) {
-      if (err && err.name === 'AbortError') throw err;
-      yield { type: 'error', message: 'Could not reach Open UI Agent. Check your connection and try again. Nothing was analysed.' };
-      return;
-    }
-    if (res.status === 503) { yield* this.checkDirect(payload, signal); return; }
-    if (!res.ok) {
-      let detail = ''; try { detail = (await res.json()).error || ''; } catch {}
-      yield { type: 'error', message: detail || ('Check returned ' + res.status + '. Nothing was analysed. Try again.') };
-      return;
-    }
-    const { id } = await res.json();
-    Persistence.saveJob(id);
-    yield* this.pollJob(id, signal);
-  },
+  // Direct stream is default: the browser is open, the request
+  // stays alive with 15s pings, no waitUntil platform limit and
+  // no KV polling lag. Server jobs remain for reconnecting an
+  // already-started job after leaving; they are not the default
+  // because waitUntil background time is platform-limited and a
+  // long synthesis was cut at ~96s (2027-01-02).
+  async *checkJob(payload, signal) { yield* this.checkDirect(payload, signal); },
   async *pollJob(id, signal) {
     let seen = 0;
     for (;;) {

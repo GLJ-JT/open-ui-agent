@@ -155,8 +155,9 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
   // One attempt per model, no same-model retry.
   let lastErr=null;
   let prevFailure=null;
-  for(let i=0;i<order.length;i++){
-    const model=order[i];
+  const queue=[...order];
+  for(let i=0;i<queue.length;i++){
+    const model=queue[i];
     const attemptStartedAt=Date.now();
     try{
       status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
@@ -175,7 +176,18 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
       // Busy: exponential backoff before switching model, so a
       // capacity problem is not hammered. Shape/parse: next model
       // immediately, waiting cannot fix our schema or its output.
-      if (isBusyError(err) && i < order.length - 1 && backoffBaseMs > 0) {
+      // 429 quota on a judgement stage: Helium/Hydrogen/Flash share
+      // the busy free quota, Flash-Lite is the one that answered in
+      // live runs. Jump straight to it, no backoff, instead of
+      // burning minutes walking the chain (2027-01-02 synthesis).
+      if (err?.status === 429 && ['synthesis','critique','repair','question'].includes(stageKind)
+          && queue.includes('gemini-3.5-flash-lite') && model !== 'gemini-3.5-flash-lite') {
+        queue.splice(i + 1, queue.length, 'gemini-3.5-flash-lite');
+        status('judging', 'Quota busy, going straight to Flash-Lite',
+          'Skipping the busy chain, no fake verdict');
+        continue;
+      }
+      if (isBusyError(err) && i < queue.length - 1 && backoffBaseMs > 0) {
         const waitMs = busyBackoffMs(i, backoffBaseMs);
         status('judging', `Waiting ${Math.round(waitMs / 1000)}s, ${MODEL_LABEL[model]} busy`,
           'Backing off before the next model, not hammering free quota');
