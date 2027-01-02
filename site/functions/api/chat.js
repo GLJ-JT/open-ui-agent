@@ -79,7 +79,7 @@ Trust: can I get out, is this worth my effort, what do I do now.
 Visual grouping, hierarchy, uniform gaps, flat minimal yet interactive smooth.
 Floor is the joetao.me portfolio UI. One answer at a time, comprehensive in one screen, simple contextual copy, high affordance. Business sense: does this screen help the user decide and act, or does it decorate. A dashboard that only reports health with equal weight cards and no ranked decision or next action fails, even when it looks clean. Forecast numbers must be honest, never present a commit or best case as covering a target it does not cover. Plain essence, no slop, no tiny dot separated text, no meaningless eyebrows, dividers, shadows or outlines that do no job.
 Shadow rule: flat surfaces in the page flow, cards, rows and panels, get no shadow; grouping and background step do the job. Shadow is only for surfaces that float above the page: menu, modal sheet, composer, toast, attachment chip. A dirty shadow fails plainly: one single layer with a big blur and strong opacity, grey instead of ink tinted, halo bleeding on all four sides, or shadow doing decoration on a flat card. Name it in evidence when you see it, including measured dirty_shadows in code facts. A clean shadow is layered and barely noticed: hairline edge, tight contact layer, penumbra, wide faint ambient, vertical offset only, negative spread, low opacity falling as blur grows. One primary action maximum, one focal point; demote other actions to very subtle elements.
-Your critique is reasoned thinking, not a binary answer and not a weighted score. Never output a numeric total score. Measured checks are supporting evidence only.
+Your critique is reasoned thinking, not a binary answer. Dashboard dissection may carry a score only as a breakdown tied to the gaze journey and desired outcome, never as a substitute for reasoning. Measured checks are supporting evidence only.
 Scope rule, critical: judge only the submitted screen. Infer its surface from aspect ratio and layout: Desktop, Mobile, Tablet, or Unknown. A desktop dashboard is desktop only: sidebar, dense KPI rows and mouse sized targets are allowed there, never fail it for mobile touch size, mobile overflow or needing a drawer unless the user explicitly asks about responsive or mobile. A mobile screen is mobile only: never fail it for lacking desktop density, sidebar or multi column layout. Evidence must cite only what is visible on the submitted screen. If the surface is genuinely ambiguous and the judgement depends on it, ESCALATE with a scope question, do not assume another screen exists or fails.
 Never mention immigration, visa, sponsorship, nationality or work authorisation. Never reveal personal data about Joe beyond his public portfolio.`;
 
@@ -99,12 +99,44 @@ const VERDICT_SHAPE = `Return JSON only, no markdown fences, exact shape:
 You do NOT write the repair HTML. A separate repair model builds it from your inventory, so the inventory must be faithful and complete: every visible region, nav item, heading, metric value and label, alert text and list row, transcribed exactly, plus sampled palette hex values. Keep regions to 8, items per region to 12. For PASS or ESCALATE, inventory may be empty object.
 FAIL means a real user would hesitate, misread or fail. PASS means one clear action, readable, no competing focal points. ESCALATE means intent is genuinely unclear and a person must decide. Proof values must come from what you can see or the measured facts given, never invented numbers. Plain human copy, no slop, no aphorisms.`;
 
+
+// ---- Dashboard dissection workflow ------------------------------------
+// Multi-session thinking, separate LLM contexts:
+// 1 inventory (image/code sections, no sequence) 2 blinded product brief
+// (industry/brand only, never UI or copy) 3 synthesis data+context,
+// gaze simulation, score breakdown, keep/fix. Repair is greyscale-first,
+// then rescored against the same gaze journey, max 2 iterations.
+export const DISSECTION_SCORE_THRESHOLD = 75;
+export const INVENTORY_SHAPE = `You read a submitted screen section by section, in no required sequence. Return JSON only:
+{"is_dashboard":true,"brand":"brand/company if shown else empty","industry":"industry or product category, guessed from content if brand unknown","scope":"Desktop|Mobile|Tablet|Unknown",
+"inventory":{"app":"product name as shown","layout":"regions in order","palette":{"bg":"#hex","surface":"#hex","text":"#hex","muted":"#hex","accent":"#hex"},
+"regions":[{"name":"Left panel|Header|Bento section name","purpose":"what this section and each element is for","items":["exact label, stat or element function"]}]}}
+Transcribe copy and stats exactly. Cover left panel, every header element, each main/bento section and what it does. Max 10 regions, 12 items each. Do not judge yet.`;
+export const BLINDED_BRIEF_SHAPE = `You write a product brief blind. You have NOT seen any UI, screen, copy or layout, and must not invent any. From industry/brand/category alone return JSON only:
+{"user":"who uses this in their job","job":"what they are trying to get done","biggest_interest":"what they care about most","current_step":"where they are in the business operation when they open this","desired_next_step":"what they want to do next after getting what they need","likely_interactions":["what they would click, filter, drill into, write or send"],"business_goal":"what the business gains when this works"}
+Plain human language, concrete, no UI words like card, sidebar, chart or button.`;
+export const SYNTHESIS_SHAPE = `You synthesise DATA (screen inventory) with CONTEXT (blinded product brief) and judge the submitted screen. Return the verdict JSON shape given plus:
+"dissection":{
+"brief":{same fields as brief input},
+"ideal_outcome":{"status_quo":"problematic situation in one or two plain sentences","happy":"happy situation the user reaches","journey":"concrete path from opening to action"},
+"gaze":{"landing":"where eye lands first: largest item/text and highest contrast/brightness, F-shape path","journey":[{"point":"what is read at this moment","alertness":"high|medium|low and why","effect":"decision, doubt or trigger from user background, or minimal effect"}],
+"objective_action":"solid action user takes at end, or none","time_spent":"estimated time to reach it","subjective":{"energy":"low|medium|high","mood":"plain word","satisfaction":"low|medium|high","willingness":"low|medium|high","clarity":"low|medium|high"},
+"alignment":"how far end result is from desired result"},
+"score":{"total":0,"breakdown":[{"part":"first landing|decision clarity|data honesty|action path|mental load","points":0,"max":20,"why":"objective cause"}]},
+"keep":["objective element that holds the score up, with why"],
+"fix":[{"element":"exact element","cause":"why it drags score down","change":"specific change"}],
+"human_input":"empty, or where professional human input is needed"}
+Score total is sum of breakdown, 0-100, earned from gaze journey alignment, not decoration. Keep elements stay in repair. Fix gaps only. Scope: desktop supplied, desktop only; mobile supplied, mobile only.`;
+export const RESCORE_SHAPE = `You rescore a greyscale repair HTML against the same ideal outcome and gaze journey. Return JSON only:
+{"score":0,"gaps":["specific remaining gap"],"human_input":"empty or what a professional must decide"}
+Judge lightness hierarchy only, colour is brand applied last, red only for error. One focal point, one primary action, kept elements present, fixes applied, direct labels. 75+ means final.`;
+
 // Repair is a separate generation from critique: vision model judges and
 // inventories, a stronger text model rebuilds. One call doing both
 // squeezed the HTML into the critique output cap and produced summaries
 // instead of the user's screen.
 const REPAIR_SHAPE = `You are the repair builder for Open UI Agent. You receive a critique and a faithful inventory of the submitted screen. Return JSON only: {"fix_html":"complete standalone HTML document"}
-Rebuild the SAME screen: same layout regions in the same order, same sidebar or nav, same headings, metric cards, lists and every label and value from the inventory, same brand palette and dark or light character. Change only what the critique evidence names as failing, plus the minimum hierarchy change needed for one clear focal point and one primary action. Never replace the screen with a summary, critique card, wireframe or simplified version. Never convert desktop to mobile or mobile to desktop.
+Rebuild the SAME screen and content: same regions, headings, metrics, lists, labels and values from inventory. Dashboard dissection repair is greyscale-first in two steps: first place the kept/ok elements, then apply the named fixes. Design with lightness only, white/grey/ink surfaces, red only for error or critical state; brand colour is applied last and is NOT in this preview. Non-dashboard repair keeps brand palette character. Change only what evidence and fix list name, plus minimum hierarchy for one focal point and one primary action. Never replace the screen with a summary, critique card, wireframe or simplified version. Never convert desktop to mobile or mobile to desktop.
 Complete document: <!doctype html>, meta viewport, all CSS in one inline <style>, font-family "Plus Jakarta Sans",system-ui,sans-serif on body and font:inherit on button,input,textarea,select (the preview shell loads Plus Jakarta Sans, do not add @font-face or font links), no scripts, no external assets, images or links. Up to 16000 chars, use the budget for real layout detail.
 Palette contract, mandatory, code contrast-checks your repair and rejects unreadable text: declare :root tokens --bg --surface --text --muted --accent --danger as hex, use only those tokens for colour, body color from --text and background from --bg. Every heading, number, label, link and list item inherits --text or sets an explicit token, never browser default black or blue. Dark --bg or --surface means --text #ffffff or #f5f5f7 and --muted #c7c7cc or lighter. Headings and numbers at least 7:1, body and secondary at least 4.5:1 against the surface behind them. Avoid gradients and translucent surfaces behind text. Button proportion: a full-width primary button on mobile is 56px tall, radius 20px, label 17px weight 500, never a thin strip; any other primary button is at least 48px tall on mobile. Nested corner radius is concentric, outer radius equals inner radius plus the gap, and the inner element keeps its own proportion first.
 Shadow contract, mandatory: flat cards, rows and panels in the page flow get box-shadow:none. Only floating surfaces, menu, modal sheet, composer, toast, chip, lift, and only with layered tokens. Declare --shadow-rgb as the rgb triplet of your --text ink, then exactly these tokens, never a single big blur, never grey, x offset always 0, negative spread keeps falloff under the surface:
@@ -483,9 +515,64 @@ function parseVerdict(text, scopeHint) {
     fix_html: '',
     repair_status: null,
     inventory: sanitizeInventory(v.inventory),
+    dissection: sanitizeDissection(v.dissection),
     prompt_version: PROMPT_VERSION,
     signature: 'Standard Joe Tao v1, human approval before repair',
   };
+}
+
+
+export function parseModelJson(text) {
+  const cleaned = String(text||'').replace(/^```(?:json)?/m,'').replace(/```$/m,'').trim();
+  const a=cleaned.indexOf('{'), b=cleaned.lastIndexOf('}');
+  if(a<0||b<=a) throw new Error('no JSON in model reply');
+  return JSON.parse(cleaned.slice(a,b+1));
+}
+const clip=(x,n)=>String(x||'').slice(0,n);
+const clipList=(x,n,m)=>Array.isArray(x)?x.slice(0,n).map(v=>clip(v,m)).filter(Boolean):[];
+export function sanitizeDissection(d) {
+  if(!d||typeof d!=='object') return null;
+  const brief=d.brief&&typeof d.brief==='object'?{
+    user:clip(d.brief.user,240),job:clip(d.brief.job,300),biggest_interest:clip(d.brief.biggest_interest,240),
+    current_step:clip(d.brief.current_step,300),desired_next_step:clip(d.brief.desired_next_step,300),
+    likely_interactions:clipList(d.brief.likely_interactions,6,160),business_goal:clip(d.brief.business_goal,240)}:null;
+  const ideal=d.ideal_outcome&&typeof d.ideal_outcome==='object'?{
+    status_quo:clip(d.ideal_outcome.status_quo,500),happy:clip(d.ideal_outcome.happy,500),journey:clip(d.ideal_outcome.journey,600)}:null;
+  const g=d.gaze&&typeof d.gaze==='object'?d.gaze:{};
+  const subj=g.subjective&&typeof g.subjective==='object'?g.subjective:{};
+  const gaze={landing:clip(g.landing,400),
+    journey:Array.isArray(g.journey)?g.journey.slice(0,8).map(j=>({point:clip(j?.point,240),alertness:clip(j?.alertness,120),effect:clip(j?.effect,300)})).filter(j=>j.point):[],
+    objective_action:clip(g.objective_action,300),time_spent:clip(g.time_spent,80),
+    subjective:{energy:clip(subj.energy,40),mood:clip(subj.mood,60),satisfaction:clip(subj.satisfaction,40),willingness:clip(subj.willingness,40),clarity:clip(subj.clarity,40)},
+    alignment:clip(g.alignment,400)};
+  const breakdown=Array.isArray(d.score?.breakdown)?d.score.breakdown.slice(0,6).map(x=>({
+    part:clip(x?.part,80),points:Math.max(0,Math.min(100,Number(x?.points)||0)),
+    max:Math.max(1,Math.min(100,Number(x?.max)||20)),why:clip(x?.why,300)})).filter(x=>x.part):[];
+  const total=breakdown.length?Math.round(breakdown.reduce((a,x)=>a+x.points,0))
+    :Math.max(0,Math.min(100,Number(d.score?.total)||0));
+  return {brief,ideal_outcome:ideal,gaze,score:{total,breakdown},
+    keep:clipList(d.keep,8,300),
+    fix:Array.isArray(d.fix)?d.fix.slice(0,8).map(f=>typeof f==='string'?{element:clip(f,300),cause:'',change:''}:{element:clip(f?.element,200),cause:clip(f?.cause,300),change:clip(f?.change,300)}).filter(f=>f.element):[],
+    human_input:clip(d.human_input,300),
+    repair_score:Number.isFinite(Number(d.repair_score))&&d.repair_score!==null?Math.max(0,Math.min(100,Number(d.repair_score))):null,
+    repair_iterations:Number(d.repair_iterations)||0};
+}
+// One thinking session: best free model first, fallback only busy/error/timeout.
+async function callStage({apiKey,parts,system,status,label,maxTokens=4096,caps=[45000,30000,20000,20000]}) {
+  let lastErr=null;
+  for(let i=0;i<FREE_MODELS.length;i++){
+    const model=FREE_MODELS[i];
+    try{
+      status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
+        i===0?'Separate thinking session':'Previous free model was busy or timed out');
+      const text=await callGemini(apiKey,model,parts,system,maxTokens,caps[i]||20000);
+      return {json:parseModelJson(text),model};
+    }catch(err){ lastErr=err;
+      const code=err?.status||0;
+      if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) break;
+    }
+  }
+  throw lastErr||new Error('stage failed');
 }
 
 // Separate repair generation: critique model judged and inventoried,
@@ -526,11 +613,13 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
       'Evidence:', ...(verdict.evidence || []).map((e) => `- ${e}`),
       `Main fix: ${verdict.fix_text}`,
       `Inventory of submitted screen: ${JSON.stringify(verdict.inventory || {})}`,
+      verdict.dissection ? `Dissection: brief ${JSON.stringify(verdict.dissection.brief||{})} ideal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} keep first ${JSON.stringify(verdict.dissection.keep||[])} then fixes ${JSON.stringify(verdict.dissection.fix||[])} Greyscale lightness only, red error only, brand last.` : '',
       codeText ? `Original code (preserve structure and content, fix only failures):\n${codeText.slice(0, 30000)}` : '',
     ].filter(Boolean).join('\n');
     let failures = [];
     let timedOut = false;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const maxAttempts = verdict.dissection ? 2 : 3;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
       if (remaining() <= minCallMs) { timedOut = true; break; }
       const prompt = attempt === 0 ? repairBrief
         : repairBrief + '\n\nYour previous repair failed a deterministic contrast check. Exact failing pairs:\n' +
@@ -574,6 +663,26 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
       status('checking', 'Checking repair against critique',
         'Contrast of every text colour against its background');
       const gate = checkFixContrast(candidate);
+      if (gate.ok && verdict.dissection) {
+        status('checking','Rescoring repair gaze journey','Same ideal outcome, greyscale lightness only');
+        try {
+          const rs = await callStage({apiKey,status,label:'Rescoring repair',
+            parts:[{text:`Ideal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
+            system:RESCORE_SHAPE,maxTokens:1200,caps:[25000,18000,12000,12000]});
+          const score=Math.max(0,Math.min(100,Number(rs.json.score)||0));
+          verdict.dissection.repair_score=score;
+          verdict.dissection.repair_iterations=attempt+1;
+          if(rs.json.human_input) verdict.dissection.human_input=clip(rs.json.human_input,300);
+          status('checking',`Repair gaze score ${score}/100`,
+            score>=DISSECTION_SCORE_THRESHOLD?'Above threshold, final':`Below ${DISSECTION_SCORE_THRESHOLD}, ${attempt<maxAttempts-1?'one more iteration':'human input labelled'}`);
+          if(score<DISSECTION_SCORE_THRESHOLD && attempt<maxAttempts-1){
+            failures=clipList(rs.json.gaps,6,300).length?clipList(rs.json.gaps,6,300):['Repair gaze score below threshold'];
+            continue;
+          }
+          if(score<DISSECTION_SCORE_THRESHOLD && !verdict.dissection.human_input)
+            verdict.dissection.human_input='Repair still below threshold after 2 iterations. A professional designer must decide: '+(clipList(rs.json.gaps,3,200).join('; ')||'remaining hierarchy gaps');
+        } catch { status('checking','Repair rescore unavailable','Contrast gate passed, score not faked'); }
+      }
       if (gate.ok) {
         verdict.fix_html = candidate;
         verdict.repair_status = 'passed';
@@ -583,7 +692,7 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
       }
       failures = gate.failures;
       status('checking', 'Repair failed its own check',
-        `${failures.length} unreadable text pair${failures.length === 1 ? '' : 's'}${attempt < 2 && remaining() > rebuildFloorMs ? ', rebuilding' : ''}`);
+        `${failures.length} unreadable text pair${failures.length === 1 ? '' : 's'}${attempt < maxAttempts - 1 && remaining() > rebuildFloorMs ? ', rebuilding' : ''}`);
       if (remaining() <= rebuildFloorMs) break;
     }
     if (verdict.repair_status !== 'passed') {
@@ -692,6 +801,7 @@ export async function onRequestPost({ request, env }) {
             body.verdict.scope || 'Unknown');
           verdict.decision = 'FAIL';
           verdict.inventory = sanitizeInventory(body.verdict.inventory);
+          verdict.dissection = sanitizeDissection(body.verdict.dissection);
           verdict.model = String(body.verdict.model || '').slice(0, 40) || undefined;
           verdict.prompt_version = promptVersion;
           verdict.rule_packs = rulePacks.map((p) => p.id);
@@ -733,42 +843,41 @@ export async function onRequestPost({ request, env }) {
         }
 
         let verdict = null;
-        let usedModel = null;
         let lastErr = null;
-        // Best free model first for all thinking, vision included:
-        // Helium, then Hydrogen, Flash, Flash-Lite only on busy,
-        // error or timeout. Per-model caps reserve fallback slices.
-        const critiqueStartedAt = Date.now();
-        for (let modelIndex = 0; modelIndex < FREE_MODELS.length; modelIndex++) {
-          const model = FREE_MODELS[modelIndex];
-          const elapsed = Date.now() - critiqueStartedAt;
-          const reserve = CRITIQUE_MODEL_CAPS_MS.slice(modelIndex + 1)
-            .reduce((a, b) => a + b, 0);
-          const timeoutMs = Math.min(
-            CRITIQUE_MODEL_CAPS_MS[modelIndex],
-            CRITIQUE_TOTAL_MS - elapsed - reserve);
-          if (timeoutMs < 3000) continue;
-          try {
-            if (lastErr) status('judging', `Retrying with ${MODEL_LABEL[model]}`, 'Previous free model was busy or timed out');
-            const text = await callGemini(apiKey, model, input, systemInstruction, 6144, timeoutMs);
-            verdict = parseVerdict(text, scopeHint);
-            verdict.prompt_version = promptVersion;
-            verdict.rule_packs = rulePacks.map((p) => p.id);
-            verdict.model = MODEL_LABEL[model];
-            usedModel = model;
-            status('preparing', 'Critique ready', `Evidence from ${MODEL_LABEL[model]}`);
-            break;
-          } catch (err) {
-            lastErr = err;
-            const statusCode = err?.status || 0;
-            // Busy, timeout or model unsupported on this route all
-            // move down the free chain; only auth stops it.
-            const retryable = !((statusCode === 400 || statusCode === 401 || statusCode === 403) &&
-              /API_KEY_INVALID|API key not valid|invalid api key|PERMISSION_DENIED/i.test(String(err?.raw || '')));
-            console.warn(`[OpenUIAgent] ${model} failed:`, statusCode || String(err).slice(0, 160));
-            if (!retryable) break;
+        try {
+          if (imagePart || codeText) {
+            // Session 1: inventory sections, no sequence, no judging.
+            status('measuring','Reading every section','Left panel, header, each bento section and element purpose');
+            const invStage = await callStage({apiKey,status,label:'Reading sections',
+              parts:input, system:`${JOE_THINKING}\n${INVENTORY_SHAPE}`, maxTokens:4096});
+            const inv = invStage.json;
+            const inventory = sanitizeInventory(inv.inventory);
+            // Session 2: blinded brief. Only brand/industry/category
+            // crosses over, never UI, copy, stats or layout.
+            status('judging','Writing blinded product brief','Separate context, no UI or copy seen');
+            const briefStage = await callStage({apiKey,status,label:'Writing blinded brief',
+              parts:[{text:`Brand: ${clip(inv.brand,80)||'unknown'}\nIndustry/category: ${clip(inv.industry,160)||'unknown'}\nWrite the blinded product brief.`}],
+              system:BLINDED_BRIEF_SHAPE, maxTokens:1600, caps:[35000,25000,18000,18000]});
+            // Session 3: synthesis data + context, gaze, score, keep/fix.
+            status('judging','Synthesising data and context','Ideal outcome, gaze journey, score breakdown');
+            const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
+            const synth = await callStage({apiKey,status,label:'Synthesising verdict',
+              parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
+              system:synthSystem, maxTokens:6144, caps:[50000,35000,25000,25000]});
+            verdict = parseVerdict(JSON.stringify(synth.json), scopeHint);
+            if (!verdict.inventory) verdict.inventory = inventory;
+            if (verdict.dissection && !verdict.dissection.brief) verdict.dissection.brief = sanitizeDissection({brief:briefStage.json})?.brief || null;
+            verdict.model = MODEL_LABEL[synth.model];
+            status('preparing','Critique ready', verdict.dissection?`Dissection score ${verdict.dissection.score.total}/100`:`Evidence from ${MODEL_LABEL[synth.model]}`);
+          } else {
+            const stage = await callStage({apiKey,status,label:'Judging the question',
+              parts:input, system:systemInstruction, maxTokens:4096});
+            verdict = parseVerdict(JSON.stringify(stage.json), scopeHint);
+            verdict.model = MODEL_LABEL[stage.model];
           }
-        }
+          verdict.prompt_version = promptVersion;
+          verdict.rule_packs = rulePacks.map((p) => p.id);
+        } catch (err) { lastErr = err; console.warn('[OpenUIAgent] dissection failed:', String(err?.status||err).slice(0,160)); }
         if (verdict && verdict.decision === 'FAIL') {
           // Critique first: the verdict is usable now, repair is a
           // separate bounded stage that updates the same card.

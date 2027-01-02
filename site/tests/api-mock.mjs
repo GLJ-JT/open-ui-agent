@@ -1,6 +1,6 @@
 // Local mock, no secrets, no network: node tests/api-mock.mjs
 import assert from 'node:assert';
-import { onRequestPost as chat, scanCode, JOE_THINKING, REPAIR_SHAPE } from '../functions/api/chat.js';
+import { onRequestPost as chat, scanCode, JOE_THINKING, REPAIR_SHAPE, INVENTORY_SHAPE, BLINDED_BRIEF_SHAPE, SYNTHESIS_SHAPE, RESCORE_SHAPE, sanitizeDissection, DISSECTION_SCORE_THRESHOLD } from '../functions/api/chat.js';
 import {
   onRequestGet as feedbackGet,
   onRequestPost as feedbackPost,
@@ -75,4 +75,15 @@ assert.equal(scanCode('.c{box-shadow:none}.x{box-shadow:var(--shadow-menu)}').di
 assert.ok(JOE_THINKING.includes('dirty shadow'));
 assert.ok(REPAIR_SHAPE.includes('--shadow-menu') && REPAIR_SHAPE.includes('box-shadow:none'));
 
+
+// Dashboard dissection: blinded brief, gaze score, keep/fix, greyscale repair.
+assert.ok(INVENTORY_SHAPE.includes('Left panel') && INVENTORY_SHAPE.includes('bento'));
+assert.ok(BLINDED_BRIEF_SHAPE.includes('NOT seen any UI'));
+assert.ok(SYNTHESIS_SHAPE.includes('F-shape') && SYNTHESIS_SHAPE.includes('status_quo'));
+assert.ok(RESCORE_SHAPE.includes('greyscale') && DISSECTION_SCORE_THRESHOLD===75);
+assert.ok(REPAIR_SHAPE.includes('greyscale-first') && REPAIR_SHAPE.includes('brand colour is applied last'));
+const dis=sanitizeDissection({brief:{user:'Ops lead'},ideal_outcome:{status_quo:'lost',happy:'clear'},
+ gaze:{landing:'big red number',journey:[{point:'KPI',alertness:'high',effect:'acts'}],subjective:{clarity:'low'}},
+ score:{breakdown:[{part:'landing',points:8,max:20,why:'purple flood'}]},keep:['donut'],fix:[{element:'list',cause:'no focal',change:'rank'}]});
+assert.equal(dis.score.total,8); assert.equal(dis.keep[0],'donut'); assert.equal(dis.fix[0].element,'list');
 console.log('api mock tests passed');
