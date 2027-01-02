@@ -33,6 +33,35 @@ Portfolio temp copy removed. This Worker is the only Open UI Agent site.
 
 Models: free Gemini only, best first, Helium, Hydrogen, Flash,
 Flash-Lite fallback on busy or timeout. Paid Gemini stays blocked.
+A picked model is a ceiling: earlier models are skipped entirely,
+fallback only goes down from the pick.
+
+## Dashboard dissection sequence and timeout budgets
+
+Parallel only where pockets are independent; dependent stages wait.
+
+```text
+inventory  ─┐
+            ├─> synthesis ─> predicted gaze + score ─> keep/fix
+blind brief ─┘        ─> greyscale workbench redesign ─> rescore
+```
+
+| Stage | Budget | Per-model caps Helium/Hydrogen/Flash/Flash-Lite |
+|---|---|---|
+| Inventory, parallel pocket | 50s | 20/14/9/12s slices |
+| Blinded brief, parallel pocket | 35s | 14/10/7/9s slices |
+| Synthesis, gaze, score, keep/fix | 60s | 24/16/11/14s slices |
+| Critique fallback if dissection fails | 40s | 16/12/8/10s slices |
+| Redesign repair, heartbeat every 10s | 90s total | 45/25/15/15s caps |
+| Rescore, same rubric | 30s | 12/9/6/8s slices |
+
+One attempt per model per stage, fallback slice reserved so a hung
+model cannot eat the stage. Retry thinking lines name the exact
+failure: busy (503), quota busy (429), timed out after Ns, reply
+shape invalid, reply not valid JSON, network or upstream error.
+Pass is rescore improvement of 15 or more AND no critical issue,
+maximum 2 redesign iterations. Critique shows before redesign;
+client watchdog 180s. Origin rule: `rules/joe-ui-standard.md`.
 
 Font note: Plus Jakarta Sans loads from joetao.me font files, the
 only portfolio dependency left. Self-host the two woff2 files under

@@ -162,8 +162,13 @@ assert.equal(resolveModelPreference('gemini-3.5-flash-lite'), 'gemini-3.5-flash-
 assert.equal(resolveModelPreference('some-paid-model'), null);
 assert.deepEqual(modelOrder(null),
   ['gemini-helium','gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']);
+// Picked model is a ceiling: earlier better models are skipped
+// entirely, fallback only goes down the chain from the pick.
 assert.deepEqual(modelOrder('gemini-3.8-flash'),
-  ['gemini-3.8-flash','gemini-helium','gemini-4-hydrogen','gemini-3.5-flash-lite']);
+  ['gemini-3.8-flash','gemini-3.5-flash-lite']);
+assert.deepEqual(modelOrder('gemini-3.5-flash-lite'), ['gemini-3.5-flash-lite']);
+assert.deepEqual(modelOrder('gemini-helium'),
+  ['gemini-helium','gemini-4-hydrogen','gemini-3.8-flash','gemini-3.5-flash-lite']);
 // Selected model is actually called first, label names it.
 {
   const urls = []; const labels = [];
@@ -260,3 +265,79 @@ assert.ok(indexHtml.includes('frameSize(scope, viewport)') && indexHtml.includes
 assert.ok(indexHtml.includes('controls show states, not live'));
 assert.ok(indexHtml.includes('Preview.register(v.fix_html, beforeImg, v.scope, v.viewport)'));
 console.log('viewport/workbench/completeness gate tests passed');
+
+// Retry labels distinguish failure kinds; parallel pockets are
+// independent only (inventory + blind brief), dependent stages wait.
+const { stageFailureReason } = await import('../functions/api/chat.js');
+assert.equal(stageFailureReason({status:503},'Helium').kind,'busy');
+assert.ok(stageFailureReason({status:503},'Helium').detail.includes('Helium busy (503)'));
+assert.equal(stageFailureReason({status:429},'Hydrogen').kind,'busy');
+assert.ok(stageFailureReason({status:429},'Hydrogen').detail.includes('quota busy (429)'));
+assert.equal(stageFailureReason({timeout:true,timeoutMs:20000},'Helium').kind,'timeout');
+assert.ok(stageFailureReason({timeout:true,timeoutMs:20000},'Helium').detail.includes('timed out after 20s'));
+assert.equal(stageFailureReason({shape:true},'Flash').kind,'shape');
+assert.ok(stageFailureReason({shape:true},'Flash').detail.includes('shape invalid'));
+assert.equal(stageFailureReason({parse:true},'Flash').kind,'parse');
+assert.ok(stageFailureReason({parse:true},'Flash').detail.includes('not valid JSON'));
+assert.equal(stageFailureReason({status:504,timeout:false},'Helium').kind,'network');
+assert.equal(stageFailureReason({status:500},'Helium').kind,'upstream');
+// Thinking detail names the exact previous failure, never the vague
+// combined label. Busy 503 on Helium, then Hydrogen answers.
+{
+  const details = []; let n = 0;
+  const rf = globalThis.fetch;
+  globalThis.fetch = async () => { n++;
+    if (n === 1) return new Response('busy', {status:503});
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"decision":"PASS","focal":"ok"}'}]}}]}),
+      {status:200, headers:{'content-type':'application/json'}}); };
+  try {
+    const st = await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+      status:(s,l,d)=>details.push(d), label:'Reading sections',
+      validate:(j)=>Boolean(j?.decision)});
+    assert.equal(st.model,'gemini-4-hydrogen');
+    assert.ok(details[1].includes('Helium busy (503)'), details.join(' | '));
+    assert.ok(!details.join(' ').includes('busy, timed out or shape invalid'));
+  } finally { globalThis.fetch = rf; }
+}
+// Parse error is labelled parse, not shape.
+{
+  const details = []; let n = 0;
+  const rf = globalThis.fetch;
+  globalThis.fetch = async () => { n++;
+    const text = n === 1 ? 'no json here at all' : '{"decision":"PASS","focal":"ok"}';
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text}]}}]}),
+      {status:200, headers:{'content-type':'application/json'}}); };
+  try {
+    await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+      status:(s,l,d)=>details.push(d), label:'Reading sections',
+      validate:(j)=>Boolean(j?.decision)});
+    assert.ok(details[1].includes('not valid JSON'), details.join(' | '));
+  } finally { globalThis.fetch = rf; }
+}
+// Chosen Flash-Lite skips every earlier model even when it fails:
+// exactly one call, no Helium/Hydrogen/Flash attempt.
+{
+  const urls = [];
+  const rf = globalThis.fetch;
+  globalThis.fetch = async (url) => { urls.push(String(url));
+    return new Response('busy', {status:503}); };
+  try {
+    await assert.rejects(callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+      status:()=>{}, label:'Reading sections',
+      preferModel:'gemini-3.5-flash-lite', validate:()=>true}));
+    assert.equal(urls.length,1);
+    assert.ok(urls[0].includes('gemini-3.5-flash-lite'));
+  } finally { globalThis.fetch = rf; }
+}
+// Dependency graph in source: pockets settle in parallel, synthesis
+// after both, gaze before keep/fix, no vague retry label anywhere.
+{
+  const { readFileSync } = await import('node:fs');
+  const chatSrc = readFileSync(new URL('../functions/api/chat.js', import.meta.url), 'utf8');
+  assert.ok(chatSrc.includes('Promise.allSettled'));
+  assert.ok(chatSrc.includes('Parallel pockets, independent only'));
+  assert.ok(chatSrc.includes('gaze/synthesis after inventory+brief, keep/fix after gaze, redesign'));
+  assert.ok(!chatSrc.includes('busy, timed out or shape invalid'));
+  assert.ok(!chatSrc.includes('was busy or timed out'));
+}
+console.log('retry label / parallel pocket tests passed');

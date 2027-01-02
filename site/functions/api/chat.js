@@ -65,18 +65,37 @@ const rateBuckets = new Map();
 const FREE_MODELS = FREE_THINKING_MODELS;
 const MODEL_LABEL = FREE_MODEL_LABEL;
 // Model selection, same method as JoeGPT selector, but respected here:
-// 'auto' (or anything invalid) is best free model first; a picked free
-// model goes first in every stage, then the rest of the chain falls
-// back in best-first order on busy, error or timeout. Paid models are
+// 'auto' (or anything invalid) is best free model first. A picked free
+// model is a ceiling, not just a reordering: it goes first and every
+// earlier (better but slower/busier) model is skipped entirely, so
+// picking Flash-Lite never waits on Helium/Hydrogen/Flash first.
+// Fallback only goes down the chain from the pick. Paid models are
 // never in the allowlist, so a client can never select one.
 export function resolveModelPreference(value) {
   const id = String(value || '').trim();
   return FREE_MODELS.includes(id) ? id : null;
 }
 export function modelOrder(preferModel) {
-  return preferModel && FREE_MODELS.includes(preferModel)
-    ? [preferModel, ...FREE_MODELS.filter((m) => m !== preferModel)]
-    : [...FREE_MODELS];
+  const i = FREE_MODELS.indexOf(preferModel);
+  return i >= 0 ? FREE_MODELS.slice(i) : [...FREE_MODELS];
+}
+// Why a model attempt failed, in plain words for the thinking line.
+// Busy, timeout, shape and parse are different problems with different
+// owners (Google capacity vs our budget vs our schema vs model output),
+// so they must never be collapsed into one vague retry label.
+export function stageFailureReason(err, prevModelLabel) {
+  const who = prevModelLabel || 'Previous model';
+  const secs = err?.timeoutMs ? ` after ${Math.max(1, Math.round(err.timeoutMs / 1000))}s` : '';
+  if (err?.shape) return { kind: 'shape', detail: `${who} reply shape invalid, next model only` };
+  if (err?.parse) return { kind: 'parse', detail: `${who} reply was not valid JSON, next model only` };
+  if (err?.timeout) return { kind: 'timeout', detail: `${who} timed out${secs}, next model only` };
+  const code = Number(err?.status) || 0;
+  if (code === 503) return { kind: 'busy', detail: `${who} busy (503), next model only` };
+  if (code === 429) return { kind: 'busy', detail: `${who} quota busy (429), next model only` };
+  if (code === 504) return { kind: 'network', detail: `${who} network error, next model only` };
+  if (code >= 500) return { kind: 'upstream', detail: `${who} upstream error (${code}), next model only` };
+  if (code) return { kind: 'error', detail: `${who} error (${code}), next model only` };
+  return { kind: 'error', detail: `${who} failed, next model only` };
 }
 // Critique deadline: Helium gets the longest window, later models keep
 // a guaranteed slice so a hung best model cannot eat every fallback.
@@ -115,11 +134,15 @@ FAIL means a real user would hesitate, misread or fail. PASS means one clear act
 
 
 // ---- Dashboard dissection workflow ------------------------------------
-// Multi-session thinking, separate LLM contexts:
-// 1 inventory (image/code sections, no sequence) 2 blinded product brief
-// (industry/brand only, never UI or copy) 3 synthesis data+context,
-// gaze simulation, score breakdown, keep/fix. Repair is greyscale-first,
-// then rescored against the same gaze journey, max 2 iterations.
+// Dependency graph, parallel only where pockets are independent:
+//   inventory  ─┐
+//               ├─> synthesis (ideal, predicted gaze, score, then
+//   blind brief ─┘    keep/fix derived from that gaze) ─> redesign
+//                     ─> rescore (same rubric, after redesign only)
+// Inventory and blind brief share no inputs, so they run in parallel.
+// Every later stage consumes the previous stage output, so it waits:
+// gaze/synthesis after inventory+brief, keep/fix after gaze, redesign
+// after keep/fix, rescore after redesign. Max 2 repair iterations.
 export const DISSECTION_MIN_IMPROVEMENT = 15;
 // Pass is improvement under the same rubric, not an absolute grade:
 // after minus before >= 15 AND no critical issue remains.
@@ -141,7 +164,7 @@ export const BLINDED_BRIEF_SHAPE = `You write a product brief blind. You have NO
 "confidence":{"user":"high|medium|low","job":"high|medium|low","biggest_interest":"high|medium|low","current_step":"high|medium|low","desired_next_step":"high|medium|low","business_goal":"high|medium|low"},
 "questions":["one question for a human for each low-confidence claim"]}
 Confidence is per claim, honest: low when industry/brand alone cannot support it. Low confidence on user, job or desired_next_step means escalate with the question, do not build a verdict on a guess. Plain human language, concrete, no UI words like card, sidebar, chart or button.`;
-export const SYNTHESIS_SHAPE = `You synthesise DATA (screen inventory) with CONTEXT (blinded product brief) and judge the submitted screen. Return the verdict JSON shape given plus:
+export const SYNTHESIS_SHAPE = `You synthesise DATA (screen inventory) with CONTEXT (blinded product brief) and judge the submitted screen. Work in order: ideal outcome first, then predicted gaze journey and score from that journey, then keep/fix derived only from the gaze and score you just decided, never before it. Return the verdict JSON shape given plus:
 "dissection":{
 "brief":{same fields as brief input},
 "ideal_outcome":{"status_quo":"problematic situation in one or two plain sentences","happy":"happy situation the user reaches","journey":"concrete path from opening to action"},
@@ -267,7 +290,7 @@ async function callGemini(apiKey, model, parts, systemInstruction, maxOutputToke
     );
   } catch (err) {
     const timedOut = err?.name === 'TimeoutError' || err?.name === 'AbortError';
-    throw { status: 504, timeout: timedOut, raw: String(err?.name || err) };
+    throw { status: 504, timeout: timedOut, timeoutMs, raw: String(err?.name || err) };
   }
   const raw = await response.text();
   if (!response.ok) throw { status: response.status, raw: raw.slice(0, 400) };
@@ -832,6 +855,7 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
   const sliceOf=(m)=>Math.max(3000,Math.round(totalMs*capOf(m)/capSum));
   const deadline=Date.now()+totalMs;
   let lastErr=null;
+  let prevFailure=null; // {kind, detail} of the model before this one
   for(let i=0;i<order.length;i++){
     const model=order[i];
     const reserve=order.slice(i+1).reduce((a,m)=>a+sliceOf(m),0);
@@ -840,13 +864,16 @@ export async function callStage({apiKey,parts,system,status,label,maxTokens=4096
     if(deadline-Date.now()<2500) break;
     try{
       status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
-        i===0?'Separate thinking session':'Previous model busy, timed out or shape invalid, next model only');
+        i===0?'Separate thinking session':prevFailure.detail);
       const text=await callGemini(apiKey,model,parts,system,maxTokens,Math.max(2500,timeoutMs));
-      let json=parseModelJson(text);
+      let json;
+      try { json=parseModelJson(text); }
+      catch (parseErr) { throw Object.assign(parseErr,{parse:true}); }
       if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true}); }
       else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true});
       return {json,model};
     }catch(err){ lastErr=err;
+      prevFailure=stageFailureReason(err,MODEL_LABEL[model]);
       const code=err?.status||0;
       if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
       // shape/parse/timeout/busy: next model immediately, no retry burn.
@@ -912,6 +939,7 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
           failures.map((f) => `- ${f}`).join('\n') +
           '\nRebuild the same screen fixing exactly these failures: exact frame and data-viewport, every checklist item present, chart/table count preserved, no report copy or paragraph over 12 words, filter selected/hover/focus states. Dark surfaces need --text #ffffff or #f5f5f7, --muted #c7c7cc or lighter, every element explicit token colour.';
       let candidate = '';
+      let prevRepairFailure = null;
       for (let modelIndex = 0; modelIndex < repairOrder.length; modelIndex++) {
         const model = repairOrder[modelIndex];
         if (remaining() <= minCallMs) { timedOut = true; break; }
@@ -928,15 +956,19 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env, prefe
         if (attempt > 0 || model !== repairOrder[0]) {
           status('preparing',
             attempt > 0 ? `Rebuilding repair with ${MODEL_LABEL[model]}` : `Building repair with ${MODEL_LABEL[model]}`,
-            attempt > 0 ? 'Fixing the exact unreadable pairs'
-              : `Previous free model was busy or timed out. Stops at ${limitS}s.`);
+            attempt > 0 ? 'Fixing the exact failures'
+              : `${prevRepairFailure ? prevRepairFailure.detail.replace(', next model only', '') : 'Previous model failed'}. Stops at ${limitS}s.`);
         }
         try {
           const text = await callGemini(apiKey, model, [{ text: prompt }], REPAIR_SHAPE, 6144, timeoutMs);
-          const a = text.indexOf('{'); const b = text.lastIndexOf('}');
-          candidate = sanitizeFixHtml(JSON.parse(text.slice(a, b + 1)).fix_html);
-          if (candidate) { verdict.repair_model = MODEL_LABEL[model]; break; }
+          let parsed;
+          try { parsed = parseModelJson(text); }
+          catch (parseErr) { throw Object.assign(parseErr, { parse: true }); }
+          candidate = sanitizeFixHtml(parsed.fix_html);
+          if (!candidate) throw Object.assign(new Error('repair shape invalid: no fix_html'), { shape: true });
+          verdict.repair_model = MODEL_LABEL[model]; break;
         } catch (err) {
+          prevRepairFailure = stageFailureReason(err, MODEL_LABEL[model]);
           if (err?.timeout) timedOut = true;
           console.warn(`[OpenUIAgent] repair ${model} failed:`,
             String(err?.status || err).slice(0, 120), err?.timeout ? '(timeout)' : '');
@@ -1168,12 +1200,11 @@ export async function onRequestPost({ request, env }) {
           if (imagePart || codeText) {
             // Session 1: inventory sections, no sequence, no judging.
             status('measuring','Reading every section','Left panel, header, each bento section and element purpose');
-            // Parallel pockets: inventory and blinded brief run at the
-            // same time. Brief is blind by design, so it only needs a
-            // category hint from the message/file name, never UI/copy;
-            // waiting for inventory brand/industry cost a full stage
-            // of latency for near-identical briefs. Confidence labels
-            // carry the uncertainty.
+            // Parallel pockets, independent only: inventory reads the
+            // screen, blind brief must NOT see it, so neither consumes
+            // the other's output. Brief needs only a category hint
+            // from message/file name; confidence labels carry the
+            // uncertainty. Everything after this waits for both.
             const hintText=(message+' '+names).toLowerCase();
             const categoryHint=/sales|revenue|commerce/.test(hintText)?'sales operations dashboard'
               :/finance|bank|payment/.test(hintText)?'finance operations dashboard'
@@ -1181,25 +1212,31 @@ export async function onRequestPost({ request, env }) {
               :/property|housing|rent/.test(hintText)?'property operations dashboard'
               :/compliance|factory|quota|regulation/.test(hintText)?'compliance operations dashboard'
               :'business operations dashboard';
-            status('judging','Writing blinded product brief','Parallel pocket, separate context, no UI or copy seen');
-            const briefPromise = callStage({apiKey,status,preferModel,label:'Writing blinded brief',
-              parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
-              system:BLINDED_BRIEF_SHAPE, maxTokens:1000, caps:[14000,10000,7000,9000], totalMs:35000,
-              validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)})
-              .then((r)=>({r}),(error)=>({error}));
-            const invStage = await callStage({apiKey,status,preferModel,label:'Reading sections',
-              parts:input, system:INVENTORY_SHAPE, maxTokens:2600,
-              caps:[20000,14000,9000,12000], totalMs:50000,
-              coerce:coerceInventoryStage});
+            status('judging','Writing blinded product brief','Parallel pocket with inventory, no UI or copy seen');
+            // Both pockets settle together: no orphan brief status
+            // lines leaking into the fallback if inventory fails first.
+            const [invResult, briefResult] = await Promise.allSettled([
+              callStage({apiKey,status,preferModel,label:'Reading sections',
+                parts:input, system:INVENTORY_SHAPE, maxTokens:2600,
+                caps:[20000,14000,9000,12000], totalMs:50000,
+                coerce:coerceInventoryStage}),
+              callStage({apiKey,status,preferModel,label:'Writing blinded brief',
+                parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
+                system:BLINDED_BRIEF_SHAPE, maxTokens:1000, caps:[14000,10000,7000,9000], totalMs:35000,
+                validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)}),
+            ]);
+            if (invResult.status === 'rejected') throw invResult.reason;
+            if (briefResult.status === 'rejected') throw briefResult.reason;
+            const invStage = invResult.value;
             const inv = invStage.json;
             const inventory = sanitizeInventory(inv.inventory);
-            const briefResult = await briefPromise;
-            if (briefResult.error) throw briefResult.error;
-            const briefStage = briefResult.r;
-            // Session 3: synthesis data + context, gaze, score, keep/fix.
+            const briefStage = briefResult.value;
+            // Dependent stage: synthesis waits for inventory + brief.
+            // Inside it, gaze/score are decided before keep/fix;
+            // redesign then waits for keep/fix, rescore for redesign.
             const lowFields=lowConfidenceBriefFields(briefStage.json);
             if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
-            status('judging','Synthesising data and context','Ideal outcome, predicted gaze journey, score breakdown');
+            status('judging','Synthesising data and context','After inventory and brief: ideal, predicted gaze, score, then keep and fix');
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
             const synth = await callStage({apiKey,status,preferModel,label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
