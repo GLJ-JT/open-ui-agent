@@ -813,7 +813,7 @@ console.log('rule registry trigger/gate/eval tests passed');
 // failures, never without OPEN_UI_AGENT_GLM. Picking GLM means GLM only:
 // vision model with an image part, text model without.
 {
-  const { stageQueue, glmModelForParts, GLM_ENDPOINT } =
+  const { stageQueue, glmModelForParts, GLM_ENDPOINT, resetProviderLimits } =
     await import('../functions/api/chat.js');
   assert.equal(resolveModelPreference('glm'), 'glm');
   assert.equal(resolveModelPreference('glm-5'), null, 'paid GLM never selectable');
@@ -865,7 +865,11 @@ console.log('rule registry trigger/gate/eval tests passed');
     assert.ok(labels.some((l) => l.includes('trying GLM')), labels.join('|'));
     assert.ok(labels.some((l) => l.includes('with GLM')), labels.join('|'));
 
-    // Shape failures never open the GLM tail.
+    // Shape failures never open the GLM tail. Reset breaker first:
+    // the busy test above tripped Gemini cooldown, and a cooling
+    // provider is legitimately skipped to GLM, which would mask
+    // the shape gate (flaky when cooldown had not yet expired).
+    resetProviderLimits();
     let glmCalls = 0;
     globalThis.fetch = async (url) => {
       if (String(url) === GLM_ENDPOINT) { glmCalls++; return glmOk('{"decision":"PASS"}'); }
@@ -1065,5 +1069,17 @@ console.log('rule registry trigger/gate/eval tests passed');
   assert.ok(appJs.includes('<details class="dmore">'), 'brief/gaze/score collapsed');
   assert.ok(appJs.includes('keepfix'), 'keep/fix two-column block');
   assert.ok(!/\.dsec\{[^}]*background:#f2f2f5/.test(appCss), 'no grey wall cards');
+  // Verdict text alignment/size vs Joe standard (rules 5, 6, 22, 25):
+  // desktop meta13/body16, mobile body17/24 meta16/500/22, weights
+  // 500 button 600 title/label/number (no 700), evidence icon column
+  // 24 + fixed 8 gap = text column 32 shared with Keep/Fix dots,
+  // spacing multiples of 4, mobile full-width primary 56/r20/17-500.
+  assert.ok(appCss.includes('.verdict{font-size:13px;line-height:20px;font-weight:600'), 'verdict label 13/600 desktop');
+  assert.ok(appCss.includes('.scopenote{font-size:16px;line-height:22px;font-weight:500}'), 'mobile meta 16/500/22');
+  assert.ok(appCss.includes('.body{font-size:17px;line-height:24px}'), 'mobile body 17/24');
+  assert.ok(appCss.includes('grid-template-columns:24px 1fr;column-gap:8px'), 'evidence icon column + 8 gap');
+  assert.ok(appCss.includes('.dsec li{padding-left:32px'), 'keep/fix text column aligns evidence at 32');
+  assert.ok(appCss.includes('.primary{flex:1 1 100%;height:56px;border-radius:20px;font-size:17px;font-weight:500}'), 'mobile primary 56/r20/17-500');
+  assert.ok(!/\.(verdict|focal|proof b|dsec h3)\{[^}]*font-weight:700/.test(appCss), 'no 700 in verdict type');
   console.log('verdict format validation tests passed');
 }
