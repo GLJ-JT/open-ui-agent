@@ -73,13 +73,13 @@ const CRITIQUE_TOTAL_MS = CRITIQUE_MODEL_CAPS_MS.reduce((a, b) => a + b, 0);
 const REPAIR_MODEL_CAPS_MS = [45_000, 25_000, 15_000, 15_000];
 
 const JOE_THINKING = `Joe Tao thinking model, this is how you judge:
-Simulate the user gaze element by element. What is seen first, second, where does the eye hesitate, what decision must the user make, what doubt appears.
+Predict the user gaze element by element. This is a prediction from layout, size and contrast, never a measurement: no eye tracking was run, never present predicted gaze, alertness, time or mood as measured fact. What is seen first, second, where does the eye hesitate, what decision must the user make, what doubt appears.
 Context awareness: right response at right time, right UI element at right position, user always in control, dashboard or chatbot is not always the best format.
 Trust: can I get out, is this worth my effort, what do I do now.
 Visual grouping, hierarchy, uniform gaps, flat minimal yet interactive smooth.
 Floor is the joetao.me portfolio UI. One answer at a time, comprehensive in one screen, simple contextual copy, high affordance. Business sense: does this screen help the user decide and act, or does it decorate. A dashboard that only reports health with equal weight cards and no ranked decision or next action fails, even when it looks clean. Forecast numbers must be honest, never present a commit or best case as covering a target it does not cover. Plain essence, no slop, no tiny dot separated text, no meaningless eyebrows, dividers, shadows or outlines that do no job.
 Shadow rule: flat surfaces in the page flow, cards, rows and panels, get no shadow; grouping and background step do the job. Shadow is only for surfaces that float above the page: menu, modal sheet, composer, toast, attachment chip. A dirty shadow fails plainly: one single layer with a big blur and strong opacity, grey instead of ink tinted, halo bleeding on all four sides, or shadow doing decoration on a flat card. Name it in evidence when you see it, including measured dirty_shadows in code facts. A clean shadow is layered and barely noticed: hairline edge, tight contact layer, penumbra, wide faint ambient, vertical offset only, negative spread, low opacity falling as blur grows. One primary action maximum, one focal point; demote other actions to very subtle elements.
-Your critique is reasoned thinking, not a binary answer. Dashboard dissection may carry a score only as a breakdown tied to the gaze journey and desired outcome, never as a substitute for reasoning. Measured checks are supporting evidence only.
+Your critique is reasoned thinking, not a binary answer. Dashboard dissection may carry a score only as a before/after comparison under the same rubric and model standard, tied to the predicted gaze journey and desired outcome, never as a substitute for reasoning and never as a standalone grade. Measured checks are supporting evidence only.
 Scope rule, critical: judge only the submitted screen. Infer its surface from aspect ratio and layout: Desktop, Mobile, Tablet, or Unknown. A desktop dashboard is desktop only: sidebar, dense KPI rows and mouse sized targets are allowed there, never fail it for mobile touch size, mobile overflow or needing a drawer unless the user explicitly asks about responsive or mobile. A mobile screen is mobile only: never fail it for lacking desktop density, sidebar or multi column layout. Evidence must cite only what is visible on the submitted screen. If the surface is genuinely ambiguous and the judgement depends on it, ESCALATE with a scope question, do not assume another screen exists or fails.
 Never mention immigration, visa, sponsorship, nationality or work authorisation. Never reveal personal data about Joe beyond his public portfolio.`;
 
@@ -106,31 +106,47 @@ FAIL means a real user would hesitate, misread or fail. PASS means one clear act
 // (industry/brand only, never UI or copy) 3 synthesis data+context,
 // gaze simulation, score breakdown, keep/fix. Repair is greyscale-first,
 // then rescored against the same gaze journey, max 2 iterations.
-export const DISSECTION_SCORE_THRESHOLD = 75;
+export const DISSECTION_MIN_IMPROVEMENT = 15;
+// Pass is improvement under the same rubric, not an absolute grade:
+// after minus before >= 15 AND no critical issue remains.
+export function dissectionRepairPasses(before, after, criticalIssues) {
+  return Number.isFinite(before) && Number.isFinite(after)
+    && (after - before) >= DISSECTION_MIN_IMPROVEMENT
+    && !(Array.isArray(criticalIssues) && criticalIssues.length);
+}
+export const BRIEF_CORE_FIELDS = ['user','job','desired_next_step'];
+export function lowConfidenceBriefFields(brief) {
+  const c = brief?.confidence && typeof brief.confidence === 'object' ? brief.confidence : {};
+  return BRIEF_CORE_FIELDS.filter((f) => String(c[f] || '').toLowerCase() === 'low');
+}
 export const INVENTORY_SHAPE = `You read a submitted screen section by section, in no required sequence. Return JSON only:
 {"is_dashboard":true,"brand":"brand/company if shown else empty","industry":"industry or product category, guessed from content if brand unknown","scope":"Desktop|Mobile|Tablet|Unknown",
 "inventory":{"app":"product name as shown","layout":"regions in order","palette":{"bg":"#hex","surface":"#hex","text":"#hex","muted":"#hex","accent":"#hex"},
-"regions":[{"name":"Left panel|Header|Bento section name","purpose":"what this section and each element is for","items":["exact label, stat or element function"]}]}}
-Transcribe copy and stats exactly. Cover left panel, every header element, each main/bento section and what it does. Max 10 regions, 12 items each. Do not judge yet.`;
+"regions":[{"name":"Left panel|Header|Bento section name","purpose":"what this section and each element is for","items":["exact label, stat or element function"]}],
+"unread":["region or element you cannot read clearly, marked unread"]}
+Transcribe copy and stats exactly. Cover left panel, every header element, each main/bento section and what it does. Max 10 regions, 12 items each. Anything blurred, cropped, too small or ambiguous goes in unread marked "unread", never guessed, completed or invented. A purpose you infer is labelled inferred. Do not judge yet.`;
 export const BLINDED_BRIEF_SHAPE = `You write a product brief blind. You have NOT seen any UI, screen, copy or layout, and must not invent any. From industry/brand/category alone return JSON only:
-{"user":"who uses this in their job","job":"what they are trying to get done","biggest_interest":"what they care about most","current_step":"where they are in the business operation when they open this","desired_next_step":"what they want to do next after getting what they need","likely_interactions":["what they would click, filter, drill into, write or send"],"business_goal":"what the business gains when this works"}
-Plain human language, concrete, no UI words like card, sidebar, chart or button.`;
+{"user":"who uses this in their job","job":"what they are trying to get done","biggest_interest":"what they care about most","current_step":"where they are in the business operation when they open this","desired_next_step":"what they want to do next after getting what they need","likely_interactions":["what they would click, filter, drill into, write or send"],"business_goal":"what the business gains when this works",
+"confidence":{"user":"high|medium|low","job":"high|medium|low","biggest_interest":"high|medium|low","current_step":"high|medium|low","desired_next_step":"high|medium|low","business_goal":"high|medium|low"},
+"questions":["one question for a human for each low-confidence claim"]}
+Confidence is per claim, honest: low when industry/brand alone cannot support it. Low confidence on user, job or desired_next_step means escalate with the question, do not build a verdict on a guess. Plain human language, concrete, no UI words like card, sidebar, chart or button.`;
 export const SYNTHESIS_SHAPE = `You synthesise DATA (screen inventory) with CONTEXT (blinded product brief) and judge the submitted screen. Return the verdict JSON shape given plus:
 "dissection":{
 "brief":{same fields as brief input},
 "ideal_outcome":{"status_quo":"problematic situation in one or two plain sentences","happy":"happy situation the user reaches","journey":"concrete path from opening to action"},
-"gaze":{"landing":"where eye lands first: largest item/text and highest contrast/brightness, F-shape path","journey":[{"point":"what is read at this moment","alertness":"high|medium|low and why","effect":"decision, doubt or trigger from user background, or minimal effect"}],
+"gaze":{"predicted":true,"landing":"PREDICTED, not measured: where eye likely lands first: largest item/text and highest contrast/brightness, F-shape path","journey":[{"point":"what is read at this moment","alertness":"high|medium|low and why","effect":"decision, doubt or trigger from user background, or minimal effect"}],
 "objective_action":"solid action user takes at end, or none","time_spent":"estimated time to reach it","subjective":{"energy":"low|medium|high","mood":"plain word","satisfaction":"low|medium|high","willingness":"low|medium|high","clarity":"low|medium|high"},
 "alignment":"how far end result is from desired result"},
 "score":{"total":0,"breakdown":[{"part":"first landing|decision clarity|data honesty|action path|mental load","points":0,"max":20,"why":"objective cause"}]},
 "keep":["objective element that holds the score up, with why"],
 "fix":[{"element":"exact element","cause":"why it drags score down","change":"specific change"}],
 "human_input":"empty, or where professional human input is needed"}
-Score total is sum of breakdown, 0-100, earned from gaze journey alignment, not decoration. Keep elements stay in repair. Fix gaps only. Scope: desktop supplied, desktop only; mobile supplied, mobile only.`;
-export const RESCORE_SHAPE = `You rescore a greyscale repair HTML against the same ideal outcome and gaze journey. Return JSON only:
-{"score":0,"gaps":["specific remaining gap"],"human_input":"empty or what a professional must decide"}
-Judge lightness hierarchy only, colour is brand applied last, red only for error. One focal point, one primary action, kept elements present, fixes applied, direct labels. 75+ means final.`;
-
+Score total is sum of breakdown, 0-100, earned from predicted gaze journey alignment, not decoration. The five breakdown parts are the fixed rubric: the repair is rescored on exactly these parts under the same model standard, and only the before/after difference means anything. Gaze, alertness, time and subjective states are predictions, label them as such, never as measurements. If brief confidence is low on user, job or desired_next_step, decision is ESCALATE and focal is the question a human must answer. Keep elements stay in repair. Fix gaps only. Scope: desktop supplied, desktop only; mobile supplied, mobile only.`;
+export const RESCORE_SHAPE = `You rescore a greyscale repair HTML under the SAME rubric and model standard as the before score. The before breakdown parts are given; score exactly those parts, same names, same max, no new parts, no easier standard. Predicted gaze only, never measured. Return JSON only:
+{"breakdown":[{"part":"same part name as before","points":0,"max":20,"why":"objective cause"}],
+"critical_issues":["issue that alone blocks use: unreadable text, no primary action, wrong scope, invented content, broken hierarchy"],
+"gaps":["specific remaining gap"],"human_input":"empty or what a professional must decide"}
+Judge lightness hierarchy only, colour is brand applied last, red only for error. One focal point, one primary action, kept elements present, fixes applied, direct labels. There is no absolute pass mark: pass is decided outside you as improvement of at least 15 over the before total with no critical issue.`;
 // Repair is a separate generation from critique: vision model judges and
 // inventories, a stronger text model rebuilds. One call doing both
 // squeezed the HTML into the critique output cap and produced summaries
@@ -479,11 +495,13 @@ function sanitizeInventory(inv) {
       if (/^#[0-9a-f]{3,8}$/i.test(String(inv.palette[k] || ''))) palette[k] = String(inv.palette[k]);
     }
   }
-  const regions = Array.isArray(inv.regions) ? inv.regions.slice(0, 8).map((r) => ({
-    name: str(r?.name, 60),
+  const regions = Array.isArray(inv.regions) ? inv.regions.slice(0, 10).map((r) => ({
+    name: str(r?.name, 60), purpose: str(r?.purpose, 240),
     items: Array.isArray(r?.items) ? r.items.slice(0, 12).map((i) => str(i, 160)) : [],
   })).filter((r) => r.name || r.items.length) : [];
-  return { app: str(inv.app, 80), layout: str(inv.layout, 300), palette, regions };
+  const unread = Array.isArray(inv.unread)
+    ? inv.unread.slice(0, 12).map((u) => str(u, 200)).filter(Boolean) : [];
+  return { app: str(inv.app, 80), layout: str(inv.layout, 300), palette, regions, unread };
 }
 
 function parseVerdict(text, scopeHint) {
@@ -535,12 +553,16 @@ export function sanitizeDissection(d) {
   const brief=d.brief&&typeof d.brief==='object'?{
     user:clip(d.brief.user,240),job:clip(d.brief.job,300),biggest_interest:clip(d.brief.biggest_interest,240),
     current_step:clip(d.brief.current_step,300),desired_next_step:clip(d.brief.desired_next_step,300),
-    likely_interactions:clipList(d.brief.likely_interactions,6,160),business_goal:clip(d.brief.business_goal,240)}:null;
+    likely_interactions:clipList(d.brief.likely_interactions,6,160),business_goal:clip(d.brief.business_goal,240),
+    confidence:Object.fromEntries(['user','job','biggest_interest','current_step','desired_next_step','business_goal']
+      .map((f)=>[f,['high','medium','low'].includes(String(d.brief.confidence?.[f]||'').toLowerCase())
+        ?String(d.brief.confidence[f]).toLowerCase():'medium'])),
+    questions:clipList(d.brief.questions,6,240)}:null;
   const ideal=d.ideal_outcome&&typeof d.ideal_outcome==='object'?{
     status_quo:clip(d.ideal_outcome.status_quo,500),happy:clip(d.ideal_outcome.happy,500),journey:clip(d.ideal_outcome.journey,600)}:null;
   const g=d.gaze&&typeof d.gaze==='object'?d.gaze:{};
   const subj=g.subjective&&typeof g.subjective==='object'?g.subjective:{};
-  const gaze={landing:clip(g.landing,400),
+  const gaze={predicted:true,landing:clip(g.landing,400),
     journey:Array.isArray(g.journey)?g.journey.slice(0,8).map(j=>({point:clip(j?.point,240),alertness:clip(j?.alertness,120),effect:clip(j?.effect,300)})).filter(j=>j.point):[],
     objective_action:clip(g.objective_action,300),time_spent:clip(g.time_spent,80),
     subjective:{energy:clip(subj.energy,40),mood:clip(subj.mood,60),satisfaction:clip(subj.satisfaction,40),willingness:clip(subj.willingness,40),clarity:clip(subj.clarity,40)},
@@ -555,21 +577,39 @@ export function sanitizeDissection(d) {
     fix:Array.isArray(d.fix)?d.fix.slice(0,8).map(f=>typeof f==='string'?{element:clip(f,300),cause:'',change:''}:{element:clip(f?.element,200),cause:clip(f?.cause,300),change:clip(f?.change,300)}).filter(f=>f.element):[],
     human_input:clip(d.human_input,300),
     repair_score:Number.isFinite(Number(d.repair_score))&&d.repair_score!==null?Math.max(0,Math.min(100,Number(d.repair_score))):null,
-    repair_iterations:Number(d.repair_iterations)||0};
+    repair_iterations:Number(d.repair_iterations)||0,
+    critical_issues:clipList(d.critical_issues,8,300),
+    repair_breakdown:Array.isArray(d.repair_breakdown)?d.repair_breakdown.slice(0,6).map((x)=>({
+      part:clip(x?.part,80),points:Math.max(0,Number(x?.points)||0),
+      max:Math.max(1,Number(x?.max)||20),why:clip(x?.why,300)})).filter((x)=>x.part):[],
+    score_standard:d.score_standard&&typeof d.score_standard==='object'
+      ?{rubric:clipList(d.score_standard.rubric,6,80),model:clip(d.score_standard.model,40),
+        rescore_model:clip(d.score_standard.rescore_model,40),model_id:clip(d.score_standard.model_id,60),standard:clip(d.score_standard.standard,80)}:null};
 }
 // One thinking session: best free model first, fallback only busy/error/timeout.
-async function callStage({apiKey,parts,system,status,label,maxTokens=4096,caps=[45000,30000,20000,20000]}) {
+// Stages are short and structured; a stage that returns invalid shape is
+// retried individually once with a reminder, never rerunning the pipeline.
+async function callStage({apiKey,parts,system,status,label,maxTokens=4096,caps=[45000,30000,20000,20000],validate=null,preferModel=null}) {
+  const order = preferModel && FREE_MODELS.includes(preferModel)
+    ? [preferModel, ...FREE_MODELS.filter((m) => m !== preferModel)] : FREE_MODELS;
   let lastErr=null;
-  for(let i=0;i<FREE_MODELS.length;i++){
-    const model=FREE_MODELS[i];
-    try{
-      status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
-        i===0?'Separate thinking session':'Previous free model was busy or timed out');
-      const text=await callGemini(apiKey,model,parts,system,maxTokens,caps[i]||20000);
-      return {json:parseModelJson(text),model};
-    }catch(err){ lastErr=err;
-      const code=err?.status||0;
-      if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) break;
+  for(let i=0;i<order.length;i++){
+    const model=order[i];
+    for(let attempt=0;attempt<2;attempt++){
+      try{
+        status('judging', i===0&&attempt===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
+          attempt>0?'This stage only, shape was invalid':(i===0?'Separate thinking session':'Previous free model was busy or timed out'));
+        const stageParts = attempt===0 ? parts
+          : [...parts, {text:'Your previous reply did not match the required JSON shape. Return only the exact JSON shape, short fields, nothing else.'}];
+        const text=await callGemini(apiKey,model,stageParts,system,maxTokens,caps[FREE_MODELS.indexOf(model)]||20000);
+        const json=parseModelJson(text);
+        if(validate && !validate(json)) throw new Error('stage shape invalid');
+        return {json,model};
+      }catch(err){ lastErr=err;
+        const code=err?.status||0;
+        if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
+        if(code && code!==429 && code<500) break; // shape/parse: retry this stage; client errors: next model
+      }
     }
   }
   throw lastErr||new Error('stage failed');
@@ -664,23 +704,39 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
         'Contrast of every text colour against its background');
       const gate = checkFixContrast(candidate);
       if (gate.ok && verdict.dissection) {
-        status('checking','Rescoring repair gaze journey','Same ideal outcome, greyscale lightness only');
+        status('checking','Rescoring repair, same rubric','Predicted gaze, same parts and standard as before');
         try {
+          const before=verdict.dissection.score?.total;
+          const rubric=(verdict.dissection.score?.breakdown||[]).map((x)=>({part:x.part,max:x.max}));
           const rs = await callStage({apiKey,status,label:'Rescoring repair',
-            parts:[{text:`Ideal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
-            system:RESCORE_SHAPE,maxTokens:1200,caps:[25000,18000,12000,12000]});
-          const score=Math.max(0,Math.min(100,Number(rs.json.score)||0));
+            parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
+            system:RESCORE_SHAPE,maxTokens:900,caps:[25000,18000,12000,12000],
+            preferModel:verdict.dissection.score_standard?.model_id||null,
+            validate:(j)=>Array.isArray(j.breakdown)&&j.breakdown.length>0});
+          const afterBreakdown=rs.json.breakdown.slice(0,6).map((x)=>({
+            part:clip(x?.part,80),points:Math.max(0,Math.min(Number(x?.max)||20,Number(x?.points)||0)),
+            max:Math.max(1,Number(x?.max)||20),why:clip(x?.why,300)})).filter((x)=>x.part);
+          const score=Math.max(0,Math.min(100,Math.round(afterBreakdown.reduce((a,x)=>a+x.points,0))));
+          const critical=clipList(rs.json.critical_issues,8,300);
           verdict.dissection.repair_score=score;
+          verdict.dissection.repair_breakdown=afterBreakdown;
+          verdict.dissection.critical_issues=critical;
           verdict.dissection.repair_iterations=attempt+1;
+          if(verdict.dissection.score_standard) verdict.dissection.score_standard.rescore_model=MODEL_LABEL[rs.model];
           if(rs.json.human_input) verdict.dissection.human_input=clip(rs.json.human_input,300);
-          status('checking',`Repair gaze score ${score}/100`,
-            score>=DISSECTION_SCORE_THRESHOLD?'Above threshold, final':`Below ${DISSECTION_SCORE_THRESHOLD}, ${attempt<maxAttempts-1?'one more iteration':'human input labelled'}`);
-          if(score<DISSECTION_SCORE_THRESHOLD && attempt<maxAttempts-1){
-            failures=clipList(rs.json.gaps,6,300).length?clipList(rs.json.gaps,6,300):['Repair gaze score below threshold'];
+          const passes=dissectionRepairPasses(before,score,critical);
+          const delta=Number.isFinite(before)?score-before:null;
+          status('checking',`Repair score ${score}/100, ${delta>=0?'+':''}${delta} vs before`,
+            passes?`Improvement at least ${DISSECTION_MIN_IMPROVEMENT}, no critical issue, final`
+              :critical.length?`Critical issue remains: ${critical[0]}`
+              :`Improvement under ${DISSECTION_MIN_IMPROVEMENT}, ${attempt<maxAttempts-1?'one more iteration':'human input labelled'}`);
+          if(!passes && attempt<maxAttempts-1){
+            failures=[...critical,...clipList(rs.json.gaps,6,300)];
+            if(!failures.length) failures=[`Repair improvement ${delta} is under ${DISSECTION_MIN_IMPROVEMENT} on the same rubric`];
             continue;
           }
-          if(score<DISSECTION_SCORE_THRESHOLD && !verdict.dissection.human_input)
-            verdict.dissection.human_input='Repair still below threshold after 2 iterations. A professional designer must decide: '+(clipList(rs.json.gaps,3,200).join('; ')||'remaining hierarchy gaps');
+          if(!passes && !verdict.dissection.human_input)
+            verdict.dissection.human_input='Repair did not improve by '+DISSECTION_MIN_IMPROVEMENT+' with no critical issue after 2 iterations. A professional designer must decide: '+([...critical,...clipList(rs.json.gaps,3,200)].join('; ')||'remaining hierarchy gaps');
         } catch { status('checking','Repair rescore unavailable','Contrast gate passed, score not faked'); }
       }
       if (gate.ok) {
@@ -823,7 +879,7 @@ export async function onRequestPost({ request, env }) {
           : `Scope hint: ${scopeHint}. Judge this ${scopeHint.toLowerCase()} screen only. Other screens were not submitted, do not judge or fail them.`;
         if (imagePart) {
           status('measuring', 'Measuring image', `Scope ${scopeHint.toLowerCase()}, hierarchy and primary actions`);
-          status('judging', `Judging the UI with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking over gaze, decision and doubt');
+          status('judging', `Judging the UI with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking, predicted gaze, decision and doubt');
           input = [
             { text: `User question: ${message}\n${scopeLine}\nJudge this UI screen as a first time visitor on a phone. Transcribe visible labels exactly in your evidence. Do not invent contrast numbers you cannot measure; describe unreadable text plainly.` },
             imagePart,
@@ -833,7 +889,7 @@ export async function onRequestPost({ request, env }) {
           const scan = scanCode(codeText);
           status('measuring', 'Measuring code',
             `${scan.lines} lines, ${scan.buttons} button-like elements, ${scan.tiny_fonts} tiny fonts, ${scan.shadows} shadows${scan.dirty_shadows ? `, ${scan.dirty_shadows} dirty single-layer` : ''}`);
-          status('judging', `Judging the UI with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking over gaze, decision and doubt');
+          status('judging', `Judging the UI with ${MODEL_LABEL[FREE_MODELS[0]]}`, 'LLM thinking, predicted gaze, decision and doubt');
           input = [{ text: `User question: ${message}\n${scopeLine}\nMeasured code facts, trust these numbers: ${JSON.stringify(scan)}\nJudge this UI code as a first time visitor.\n\nCODE:\n${codeText.slice(0, 60000)}` }];
           historyName = String(codeFiles[0]?.name || 'Code check').slice(0, 60);
         } else {
@@ -849,7 +905,8 @@ export async function onRequestPost({ request, env }) {
             // Session 1: inventory sections, no sequence, no judging.
             status('measuring','Reading every section','Left panel, header, each bento section and element purpose');
             const invStage = await callStage({apiKey,status,label:'Reading sections',
-              parts:input, system:`${JOE_THINKING}\n${INVENTORY_SHAPE}`, maxTokens:4096});
+              parts:input, system:`${JOE_THINKING}\n${INVENTORY_SHAPE}`, maxTokens:3072,
+              validate:(j)=>j&&typeof j==='object'&&j.inventory&&Array.isArray(j.inventory.regions)});
             const inv = invStage.json;
             const inventory = sanitizeInventory(inv.inventory);
             // Session 2: blinded brief. Only brand/industry/category
@@ -857,18 +914,36 @@ export async function onRequestPost({ request, env }) {
             status('judging','Writing blinded product brief','Separate context, no UI or copy seen');
             const briefStage = await callStage({apiKey,status,label:'Writing blinded brief',
               parts:[{text:`Brand: ${clip(inv.brand,80)||'unknown'}\nIndustry/category: ${clip(inv.industry,160)||'unknown'}\nWrite the blinded product brief.`}],
-              system:BLINDED_BRIEF_SHAPE, maxTokens:1600, caps:[35000,25000,18000,18000]});
+              system:BLINDED_BRIEF_SHAPE, maxTokens:1200, caps:[35000,25000,18000,18000],
+              validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)});
             // Session 3: synthesis data + context, gaze, score, keep/fix.
-            status('judging','Synthesising data and context','Ideal outcome, gaze journey, score breakdown');
+            const lowFields=lowConfidenceBriefFields(briefStage.json);
+            if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
+            status('judging','Synthesising data and context','Ideal outcome, predicted gaze journey, score breakdown');
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
             const synth = await callStage({apiKey,status,label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
-              system:synthSystem, maxTokens:6144, caps:[50000,35000,25000,25000]});
+              system:synthSystem, maxTokens:4096, caps:[50000,35000,25000,25000],
+              validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(synth.json), scopeHint);
-            if (!verdict.inventory) verdict.inventory = inventory;
-            if (verdict.dissection && !verdict.dissection.brief) verdict.dissection.brief = sanitizeDissection({brief:briefStage.json})?.brief || null;
+            if (!verdict.inventory || !verdict.inventory.regions?.length) verdict.inventory = inventory;
+            else if (inventory?.unread?.length) verdict.inventory.unread = inventory.unread;
+            if (verdict.dissection) {
+              verdict.dissection.brief = sanitizeDissection({brief:briefStage.json})?.brief || verdict.dissection.brief;
+              verdict.dissection.score_standard = {
+                rubric:(verdict.dissection.score?.breakdown||[]).map((x)=>x.part),
+                model:MODEL_LABEL[synth.model], model_id:synth.model, rescore_model:'',
+                standard:'same rubric parts, same model standard, before/after only'};
+            }
+            if (lowFields.length && verdict.dissection) {
+              verdict.decision = 'ESCALATE';
+              const q = briefStage.json.questions?.[0]
+                || `Who is this for and what must they do next? Brief confidence is low on ${lowFields.join(', ')}.`;
+              verdict.focal = q;
+              verdict.dissection.human_input = `Low brief confidence on ${lowFields.join(', ')}. Answer before redesign: ${q}`;
+            }
             verdict.model = MODEL_LABEL[synth.model];
-            status('preparing','Critique ready', verdict.dissection?`Dissection score ${verdict.dissection.score.total}/100`:`Evidence from ${MODEL_LABEL[synth.model]}`);
+            status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
           } else {
             const stage = await callStage({apiKey,status,label:'Judging the question',
               parts:input, system:systemInstruction, maxTokens:4096});

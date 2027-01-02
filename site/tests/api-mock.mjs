@@ -1,6 +1,6 @@
 // Local mock, no secrets, no network: node tests/api-mock.mjs
 import assert from 'node:assert';
-import { onRequestPost as chat, scanCode, JOE_THINKING, REPAIR_SHAPE, INVENTORY_SHAPE, BLINDED_BRIEF_SHAPE, SYNTHESIS_SHAPE, RESCORE_SHAPE, sanitizeDissection, DISSECTION_SCORE_THRESHOLD } from '../functions/api/chat.js';
+import { onRequestPost as chat, scanCode, JOE_THINKING, REPAIR_SHAPE, INVENTORY_SHAPE, BLINDED_BRIEF_SHAPE, SYNTHESIS_SHAPE, RESCORE_SHAPE, sanitizeDissection, DISSECTION_MIN_IMPROVEMENT, dissectionRepairPasses, lowConfidenceBriefFields } from '../functions/api/chat.js';
 import {
   onRequestGet as feedbackGet,
   onRequestPost as feedbackPost,
@@ -76,14 +76,30 @@ assert.ok(JOE_THINKING.includes('dirty shadow'));
 assert.ok(REPAIR_SHAPE.includes('--shadow-menu') && REPAIR_SHAPE.includes('box-shadow:none'));
 
 
-// Dashboard dissection: blinded brief, gaze score, keep/fix, greyscale repair.
+// Dashboard dissection honesty amendments.
 assert.ok(INVENTORY_SHAPE.includes('Left panel') && INVENTORY_SHAPE.includes('bento'));
+assert.ok(INVENTORY_SHAPE.includes('unread') && INVENTORY_SHAPE.includes('never guessed'));
 assert.ok(BLINDED_BRIEF_SHAPE.includes('NOT seen any UI'));
+assert.ok(BLINDED_BRIEF_SHAPE.includes('"confidence"') && BLINDED_BRIEF_SHAPE.includes('escalate'));
 assert.ok(SYNTHESIS_SHAPE.includes('F-shape') && SYNTHESIS_SHAPE.includes('status_quo'));
-assert.ok(RESCORE_SHAPE.includes('greyscale') && DISSECTION_SCORE_THRESHOLD===75);
+assert.ok(SYNTHESIS_SHAPE.includes('PREDICTED, not measured'));
+assert.ok(RESCORE_SHAPE.includes('SAME rubric') && RESCORE_SHAPE.includes('critical_issues'));
+assert.ok(!RESCORE_SHAPE.includes('75+'));
+assert.equal(DISSECTION_MIN_IMPROVEMENT, 15);
+assert.equal(dissectionRepairPasses(40, 56, []), true);
+assert.equal(dissectionRepairPasses(40, 54, []), false);
+assert.equal(dissectionRepairPasses(40, 80, ['unreadable text']), false);
+assert.equal(dissectionRepairPasses(80, 82, []), false);
+assert.deepEqual(lowConfidenceBriefFields({confidence:{user:'low',job:'high',desired_next_step:'medium'}}), ['user']);
+assert.deepEqual(lowConfidenceBriefFields({confidence:{user:'high',job:'high',desired_next_step:'high'}}), []);
 assert.ok(REPAIR_SHAPE.includes('greyscale-first') && REPAIR_SHAPE.includes('brand colour is applied last'));
-const dis=sanitizeDissection({brief:{user:'Ops lead'},ideal_outcome:{status_quo:'lost',happy:'clear'},
+const dis=sanitizeDissection({brief:{user:'Ops lead',confidence:{user:'low'},questions:['Who owns this?']},
+ ideal_outcome:{status_quo:'lost',happy:'clear'},
  gaze:{landing:'big red number',journey:[{point:'KPI',alertness:'high',effect:'acts'}],subjective:{clarity:'low'}},
- score:{breakdown:[{part:'landing',points:8,max:20,why:'purple flood'}]},keep:['donut'],fix:[{element:'list',cause:'no focal',change:'rank'}]});
+ score:{breakdown:[{part:'landing',points:8,max:20,why:'purple flood'}]},keep:['donut'],
+ fix:[{element:'list',cause:'no focal',change:'rank'}],critical_issues:['no primary action']});
 assert.equal(dis.score.total,8); assert.equal(dis.keep[0],'donut'); assert.equal(dis.fix[0].element,'list');
+assert.equal(dis.gaze.predicted,true);
+assert.equal(dis.brief.confidence.user,'low'); assert.equal(dis.brief.questions[0],'Who owns this?');
+assert.equal(dis.critical_issues[0],'no primary action');
 console.log('api mock tests passed');

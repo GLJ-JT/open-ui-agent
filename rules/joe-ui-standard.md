@@ -2,7 +2,7 @@
 
 Origin. This file and `rules/tokens.json` in `GLJ-JT/open-ui-agent` are the single source of truth for Joe Tao UI rules. Origin wins every conflict. Portfolio copies, design-system copies, site CSS and repair prompt lines are generated from here by `site/scripts/sync-joe-ui.mjs`. Never edit a copy.
 
-Version 1.3.0. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
+Version 1.4.0. Floor: portfolio UI at joetao.me, flat and minimal yet interactive and smooth. Below that is slop.
 
 ## Must rules
 
@@ -18,7 +18,7 @@ Version 1.3.0. Floor: portfolio UI at joetao.me, flat and minimal yet interactiv
 10. Plain human copy. Verb labels. No slop, no aphorisms. Error text says what is wrong and how to fix. Words over clever icons for ambiguous actions.
 11. Shadow layered or none. Flat cards, rows, panels and buttons: `box-shadow:none`. Floating menu, modal, composer, toast and chip only: hairline edge, contact, penumbra, ambient layers, x offset 0, negative spread, ink tinted, opacity falls as blur grows. One big grey blur is dirty slop, banned. Tokens `--shadow-chip/composer/menu/modal` in tokens.json.
 12. Motion transform and opacity only. Enter 220ms, view 320ms, media 420ms, press scale .985, exit 180ms. Reduced motion honoured. Thinking lines reveal one by one, fade up, current line shine, previous lines muted.
-13. Human approval before repair, send, delete or anything leaves. Critique is LLM thinking simulating gaze, hesitation, doubt and control; deterministic checks are evidence only. Dashboard dissection score is a breakdown tied to gaze journey and desired outcome, never a substitute for reasoning.
+13. Human approval before repair, send, delete or anything leaves. Critique is LLM thinking predicting gaze, hesitation, doubt and control; predicted gaze is never measured gaze, no eye tracking is claimed. Deterministic checks are evidence only. Dashboard dissection score is a before/after comparison under the same rubric and model standard, never a standalone grade or substitute for reasoning.
 14. Too much purple looks cheap. Dark purple sparingly, Yoodo brand only.
 
 ## Sync
@@ -28,12 +28,12 @@ Edit only `rules/joe-ui-standard.md` and `rules/tokens.json`, then run `node sit
 
 ## Dashboard dissection workflow
 
-To dissect a dashboard, run separate thinking sessions, never one blob:
+To dissect a dashboard, run separate short structured thinking sessions, never one blob. Each stage is validated and retried individually; a failed stage never reruns the whole pipeline.
 
-1. Read text and image sections in no required sequence. Inventory left panel, every header element, each bento/main section, element purpose, exact copy and stats.
-2. Business context: known brand, research it; unknown brand, infer industry, target user and business goal from inventory. Then a blinded product brief in a separate LLM context that has not seen UI or copy: user, job, biggest interest, current operational step, desired next step, likely interactions.
+1. Read text and image sections in no required sequence. Inventory left panel, every header element, each bento/main section, element purpose, exact copy and stats. Anything blurred, cropped or ambiguous is marked unread, never guessed or invented. Inferred purpose is labelled inferred.
+2. Business context: known brand, research it; unknown brand, infer industry, target user and business goal from inventory. Then a blinded product brief in a separate LLM context that has not seen UI or copy: user, job, biggest interest, current operational step, desired next step, likely interactions. Every brief claim carries confidence, high, medium or low. Low confidence on user, job or desired next step escalates with a question for a human; no verdict is built on a guess.
 3. Synthesise data (inventory) with context (brief) into ideal outcome: problematic status quo to happy situation, concrete journey.
-4. Eye-gaze simulation: F-shape, largest item/text landing, highest contrast/brightness landing, temporal receipt, alertness at each point, mental-model triggers and minimal-effect elements, objective end action, time spent, subjective energy, mood, satisfaction, willingness and clarity, alignment with desired result. Score with breakdown and why.
+4. Predicted eye journey, labelled prediction, not measurement: F-shape, largest item/text landing, highest contrast/brightness landing, temporal receipt, predicted alertness at each point, mental-model triggers and minimal-effect elements, predicted end action, time, energy, mood, satisfaction, willingness and clarity, alignment with desired result. Score with the fixed five-part rubric breakdown and why.
 5. Keep objective elements holding the score. Name gaps dragging it down at element level with causes.
-6. Redesign greyscale HTML, lightness only, brand and colour last, red error only: kept elements first, then fixes. Rerun the same gaze assessment. Threshold 75/100, maximum 2 iterations. Still below: present final UI, problems, and label where professional human input is needed.
+6. Redesign greyscale HTML, lightness only, brand and colour last, red error only: kept elements first, then fixes. Rescore on exactly the same rubric parts under the same model standard; only the before/after difference means anything. Pass is improvement of 15 or more AND no critical issue, not an absolute mark like 75. Maximum 2 iterations. Still failing: present final UI, problems, critical issues, and label where professional human input is needed.
 7. Scope locked: desktop supplied, desktop only; mobile supplied, mobile only.
