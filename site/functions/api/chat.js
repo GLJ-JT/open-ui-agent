@@ -119,12 +119,9 @@ export function lowConfidenceBriefFields(brief) {
   const c = brief?.confidence && typeof brief.confidence === 'object' ? brief.confidence : {};
   return BRIEF_CORE_FIELDS.filter((f) => String(c[f] || '').toLowerCase() === 'low');
 }
-export const INVENTORY_SHAPE = `You read a submitted screen section by section, in no required sequence. Return JSON only:
-{"is_dashboard":true,"brand":"brand/company if shown else empty","industry":"industry or product category, guessed from content if brand unknown","scope":"Desktop|Mobile|Tablet|Unknown",
-"inventory":{"app":"product name as shown","layout":"regions in order","palette":{"bg":"#hex","surface":"#hex","text":"#hex","muted":"#hex","accent":"#hex"},
-"regions":[{"name":"Left panel|Header|Bento section name","purpose":"what this section and each element is for","items":["exact label, stat or element function"]}],
-"unread":["region or element you cannot read clearly, marked unread"]}
-Transcribe copy and stats exactly. Cover left panel, every header element, each main/bento section and what it does. Max 10 regions, 12 items each. Anything blurred, cropped, too small or ambiguous goes in unread marked "unread", never guessed, completed or invented. A purpose you infer is labelled inferred. Do not judge yet.`;
+export const INVENTORY_SHAPE = `Read the screen section by section, no sequence, do not judge. Return ONLY this JSON, short fields, max 8 regions, max 6 items each, purpose max 12 words:
+{"is_dashboard":true,"brand":"","industry":"sales operations","scope":"Desktop","inventory":{"app":"Sales Analysis Dashboard","layout":"header, KPI row, chart grid","palette":{"bg":"#2a0a4a","surface":"#3d1470","text":"#ffffff","muted":"#cbb8e8","accent":"#a855f7"},"regions":[{"name":"Header","purpose":"title and year filter","items":["Sales Analysis Dashboard","Filter by year 2011-2016"]},{"name":"KPI row","purpose":"headline health metrics","items":["Quarterly Rev Growth -94.34% CRITICAL"]}],"unread":["small scatter labels unread"]}}
+Transcribe labels/stats exactly. Cover Left panel, header, each bento section. Blurred/cropped/too small goes in unread, never guessed. Inferred purpose labelled inferred.`;
 export const BLINDED_BRIEF_SHAPE = `You write a product brief blind. You have NOT seen any UI, screen, copy or layout, and must not invent any. From industry/brand/category alone return JSON only:
 {"user":"who uses this in their job","job":"what they are trying to get done","biggest_interest":"what they care about most","current_step":"where they are in the business operation when they open this","desired_next_step":"what they want to do next after getting what they need","likely_interactions":["what they would click, filter, drill into, write or send"],"business_goal":"what the business gains when this works",
 "confidence":{"user":"high|medium|low","job":"high|medium|low","biggest_interest":"high|medium|low","current_step":"high|medium|low","desired_next_step":"high|medium|low","business_goal":"high|medium|low"},
@@ -540,11 +537,61 @@ function parseVerdict(text, scopeHint) {
 }
 
 
+export function repairJsonText(text) {
+  let t=String(text||'').replace(/^```(?:json)?/m,'').replace(/```\s*$/m,'').trim();
+  const a=t.indexOf('{'); if(a<0) return t; t=t.slice(a);
+  // Drop trailing prose after the matching close when present.
+  let depth=0,inStr=false,esc=false,end=-1;
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(inStr){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')inStr=false;continue;}
+    if(c==='"')inStr=true;else if(c==='{'||c==='[')depth++;
+    else if(c==='}'||c===']'){depth--;if(depth===0){end=i;break;}}}
+  if(end>=0) t=t.slice(0,end+1);
+  t=t.replace(/,\s*([}\]])/g,'$1'); // trailing commas
+  // Truncated output: close open string/brackets locally instead of
+  // burning another model call on a shape retry.
+  depth=0;inStr=false;esc=false;const stack=[];
+  for(let i=0;i<t.length;i++){const c=t[i];
+    if(inStr){if(esc)esc=false;else if(c==='\\')esc=true;else if(c==='"')inStr=false;continue;}
+    if(c==='"')inStr=true;else if(c==='{'||c==='[')stack.push(c);
+    else if(c==='}'||c===']')stack.pop();}
+  if(inStr) t+='"';
+  t=t.replace(/,\s*$/,'').replace(/:\s*$/,' null');
+  while(stack.length) t+=stack.pop()==='{'?'}':']';
+  return t;
+}
 export function parseModelJson(text) {
-  const cleaned = String(text||'').replace(/^```(?:json)?/m,'').replace(/```$/m,'').trim();
-  const a=cleaned.indexOf('{'), b=cleaned.lastIndexOf('}');
-  if(a<0||b<=a) throw new Error('no JSON in model reply');
-  return JSON.parse(cleaned.slice(a,b+1));
+  const repaired=repairJsonText(text);
+  if(!repaired.startsWith('{')) throw new Error('no JSON in model reply');
+  return JSON.parse(repaired);
+}
+// Tolerant inventory coerce: models return regions/sections at top
+// level, maps instead of arrays, title/label instead of name, items as
+// objects. Accept partial inventory; only a reply with no regions and
+// no app/layout at all is shape-invalid.
+export function coerceInventoryStage(j) {
+  if(!j||typeof j!=='object') return null;
+  const inv=(j.inventory&&typeof j.inventory==='object')?j.inventory:j;
+  let raw=inv.regions||inv.sections||inv.areas||j.regions||j.sections||[];
+  if(raw&&!Array.isArray(raw)&&typeof raw==='object')
+    raw=Object.entries(raw).map(([name,v])=>({name,...(v&&typeof v==='object'?v:{items:[v]})}));
+  const regions=(Array.isArray(raw)?raw:[]).slice(0,10).map((r)=>{
+    if(typeof r==='string') return {name:r.slice(0,60),purpose:'',items:[]};
+    const itemsRaw=r?.items||r?.elements||r?.labels||r?.children||[];
+    const items=(Array.isArray(itemsRaw)?itemsRaw:[itemsRaw]).slice(0,12).map((i)=>
+      typeof i==='string'?i:String(i?.label||i?.name||i?.text||i?.value||'')).filter(Boolean);
+    return {name:String(r?.name||r?.title||r?.label||r?.heading||'').slice(0,60),
+      purpose:String(r?.purpose||r?.description||r?.function||'').slice(0,240),items};
+  }).filter((r)=>r.name||r.items.length);
+  const app=String(inv.app||inv.name||inv.title||j.app||'').slice(0,80);
+  const layout=String(inv.layout||j.layout||'').slice(0,300);
+  if(!regions.length&&!app&&!layout) return null;
+  return {is_dashboard:Boolean(j.is_dashboard??inv.is_dashboard),
+    brand:String(j.brand||inv.brand||'').slice(0,80),
+    industry:String(j.industry||inv.industry||j.category||'').slice(0,160),
+    scope:String(j.scope||inv.scope||'Unknown'),
+    inventory:{app,layout,palette:(inv.palette&&typeof inv.palette==='object')?inv.palette:{},
+      regions,unread:Array.isArray(inv.unread)?inv.unread:(Array.isArray(j.unread)?j.unread:[])}};
 }
 const clip=(x,n)=>String(x||'').slice(0,n);
 const clipList=(x,n,m)=>Array.isArray(x)?x.slice(0,n).map(v=>clip(v,m)).filter(Boolean):[];
@@ -589,27 +636,38 @@ export function sanitizeDissection(d) {
 // One thinking session: best free model first, fallback only busy/error/timeout.
 // Stages are short and structured; a stage that returns invalid shape is
 // retried individually once with a reminder, never rerunning the pipeline.
-async function callStage({apiKey,parts,system,status,label,maxTokens=4096,caps=[45000,30000,20000,20000],validate=null,preferModel=null}) {
+export async function callStage({apiKey,parts,system,status,label,maxTokens=4096,caps=[24000,16000,11000,14000],totalMs=60000,validate=null,coerce=null,preferModel=null}) {
   const order = preferModel && FREE_MODELS.includes(preferModel)
     ? [preferModel, ...FREE_MODELS.filter((m) => m !== preferModel)] : FREE_MODELS;
+  // Stage budget: slices proportional to caps, sum to totalMs, so the
+  // last model (Flash-Lite) always keeps a guaranteed slice and one
+  // hung/invalid model can never eat the whole stage. Fast failures
+  // hand their unused slice onward. One attempt per model: shape or
+  // parse failure moves straight to the next model, never a same-model
+  // retry loop across every model.
+  const capOf=(m)=>caps[FREE_MODELS.indexOf(m)]||12000;
+  const capSum=order.reduce((a,m)=>a+capOf(m),0);
+  const sliceOf=(m)=>Math.max(3000,Math.round(totalMs*capOf(m)/capSum));
+  const deadline=Date.now()+totalMs;
   let lastErr=null;
   for(let i=0;i<order.length;i++){
     const model=order[i];
-    for(let attempt=0;attempt<2;attempt++){
-      try{
-        status('judging', i===0&&attempt===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
-          attempt>0?'This stage only, shape was invalid':(i===0?'Separate thinking session':'Previous free model was busy or timed out'));
-        const stageParts = attempt===0 ? parts
-          : [...parts, {text:'Your previous reply did not match the required JSON shape. Return only the exact JSON shape, short fields, nothing else.'}];
-        const text=await callGemini(apiKey,model,stageParts,system,maxTokens,caps[FREE_MODELS.indexOf(model)]||20000);
-        const json=parseModelJson(text);
-        if(validate && !validate(json)) throw new Error('stage shape invalid');
-        return {json,model};
-      }catch(err){ lastErr=err;
-        const code=err?.status||0;
-        if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
-        if(code && code!==429 && code<500) break; // shape/parse: retry this stage; client errors: next model
-      }
+    const reserve=order.slice(i+1).reduce((a,m)=>a+sliceOf(m),0);
+    const timeoutMs=Math.min(sliceOf(model)+Math.max(0,(deadline-Date.now())-reserve-sliceOf(model)),deadline-Date.now()-reserve);
+    if(timeoutMs<2500 && i<order.length-1) continue;
+    if(deadline-Date.now()<2500) break;
+    try{
+      status('judging', i===0?`${label} with ${MODEL_LABEL[model]}`:`Retrying ${label.toLowerCase()} with ${MODEL_LABEL[model]}`,
+        i===0?'Separate thinking session':'Previous model busy, timed out or shape invalid, next model only');
+      const text=await callGemini(apiKey,model,parts,system,maxTokens,Math.max(2500,timeoutMs));
+      let json=parseModelJson(text);
+      if(coerce){ json=coerce(json); if(!json) throw Object.assign(new Error('stage shape invalid'),{shape:true}); }
+      else if(validate && !validate(json)) throw Object.assign(new Error('stage shape invalid'),{shape:true});
+      return {json,model};
+    }catch(err){ lastErr=err;
+      const code=err?.status||0;
+      if((code===400||code===401||code===403)&&/API_KEY_INVALID|API key not valid|PERMISSION_DENIED/i.test(String(err?.raw||''))) throw err;
+      // shape/parse/timeout/busy: next model immediately, no retry burn.
     }
   }
   throw lastErr||new Error('stage failed');
@@ -710,7 +768,7 @@ async function buildRepair({ apiKey, verdict, codeText, status, emit, env }) {
           const rubric=(verdict.dissection.score?.breakdown||[]).map((x)=>({part:x.part,max:x.max}));
           const rs = await callStage({apiKey,status,label:'Rescoring repair',
             parts:[{text:`Before total ${before}/100. Rubric parts, score exactly these: ${JSON.stringify(rubric)}\nIdeal ${JSON.stringify(verdict.dissection.ideal_outcome||{})} Keep ${JSON.stringify(verdict.dissection.keep||[])} Fixes ${JSON.stringify(verdict.dissection.fix||[])} Scope ${verdict.scope} only.\nREPAIR HTML:\n${candidate.slice(0,16000)}`}],
-            system:RESCORE_SHAPE,maxTokens:900,caps:[25000,18000,12000,12000],
+            system:RESCORE_SHAPE,maxTokens:900,caps:[12000,9000,6000,8000],totalMs:30000,
             preferModel:verdict.dissection.score_standard?.model_id||null,
             validate:(j)=>Array.isArray(j.breakdown)&&j.breakdown.length>0});
           const afterBreakdown=rs.json.breakdown.slice(0,6).map((x)=>({
@@ -904,18 +962,34 @@ export async function onRequestPost({ request, env }) {
           if (imagePart || codeText) {
             // Session 1: inventory sections, no sequence, no judging.
             status('measuring','Reading every section','Left panel, header, each bento section and element purpose');
+            // Parallel pockets: inventory and blinded brief run at the
+            // same time. Brief is blind by design, so it only needs a
+            // category hint from the message/file name, never UI/copy;
+            // waiting for inventory brand/industry cost a full stage
+            // of latency for near-identical briefs. Confidence labels
+            // carry the uncertainty.
+            const hintText=(message+' '+names).toLowerCase();
+            const categoryHint=/sales|revenue|commerce/.test(hintText)?'sales operations dashboard'
+              :/finance|bank|payment/.test(hintText)?'finance operations dashboard'
+              :/health|clinical|patient/.test(hintText)?'health operations dashboard'
+              :/property|housing|rent/.test(hintText)?'property operations dashboard'
+              :/compliance|factory|quota|regulation/.test(hintText)?'compliance operations dashboard'
+              :'business operations dashboard';
+            status('judging','Writing blinded product brief','Parallel pocket, separate context, no UI or copy seen');
+            const briefPromise = callStage({apiKey,status,label:'Writing blinded brief',
+              parts:[{text:`Brand: unknown\nIndustry/category: ${categoryHint}\nWrite the blinded product brief.`}],
+              system:BLINDED_BRIEF_SHAPE, maxTokens:1000, caps:[14000,10000,7000,9000], totalMs:35000,
+              validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)})
+              .then((r)=>({r}),(error)=>({error}));
             const invStage = await callStage({apiKey,status,label:'Reading sections',
-              parts:input, system:`${JOE_THINKING}\n${INVENTORY_SHAPE}`, maxTokens:3072,
-              validate:(j)=>j&&typeof j==='object'&&j.inventory&&Array.isArray(j.inventory.regions)});
+              parts:input, system:INVENTORY_SHAPE, maxTokens:1600,
+              caps:[20000,14000,9000,12000], totalMs:50000,
+              coerce:coerceInventoryStage});
             const inv = invStage.json;
             const inventory = sanitizeInventory(inv.inventory);
-            // Session 2: blinded brief. Only brand/industry/category
-            // crosses over, never UI, copy, stats or layout.
-            status('judging','Writing blinded product brief','Separate context, no UI or copy seen');
-            const briefStage = await callStage({apiKey,status,label:'Writing blinded brief',
-              parts:[{text:`Brand: ${clip(inv.brand,80)||'unknown'}\nIndustry/category: ${clip(inv.industry,160)||'unknown'}\nWrite the blinded product brief.`}],
-              system:BLINDED_BRIEF_SHAPE, maxTokens:1200, caps:[35000,25000,18000,18000],
-              validate:(j)=>Boolean(j?.user&&j?.job&&j?.confidence)});
+            const briefResult = await briefPromise;
+            if (briefResult.error) throw briefResult.error;
+            const briefStage = briefResult.r;
             // Session 3: synthesis data + context, gaze, score, keep/fix.
             const lowFields=lowConfidenceBriefFields(briefStage.json);
             if(lowFields.length) status('judging','Brief confidence low',`Escalate: ${lowFields.join(', ')} not guessed`);
@@ -923,7 +997,7 @@ export async function onRequestPost({ request, env }) {
             const synthSystem = `${systemInstruction}\n${SYNTHESIS_SHAPE}`;
             const synth = await callStage({apiKey,status,label:'Synthesising verdict',
               parts:[{text:`User question: ${message}\n${scopeLine}\nDATA inventory: ${JSON.stringify(inventory)}\nIs dashboard: ${Boolean(inv.is_dashboard)}\nCONTEXT blinded brief: ${JSON.stringify(briefStage.json)}\nJudge only submitted ${scopeHint} surface. If not a dashboard, dissection may be null and normal verdict applies.`}],
-              system:synthSystem, maxTokens:4096, caps:[50000,35000,25000,25000],
+              system:synthSystem, maxTokens:3000, caps:[24000,16000,11000,14000], totalMs:60000,
               validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(synth.json), scopeHint);
             if (!verdict.inventory || !verdict.inventory.regions?.length) verdict.inventory = inventory;
@@ -946,13 +1020,32 @@ export async function onRequestPost({ request, env }) {
             status('preparing','Critique ready', verdict.dissection?`Before score ${verdict.dissection.score.total}/100, same-rubric comparison only`:`Evidence from ${MODEL_LABEL[synth.model]}`);
           } else {
             const stage = await callStage({apiKey,status,label:'Judging the question',
-              parts:input, system:systemInstruction, maxTokens:4096});
+              parts:input, system:systemInstruction, maxTokens:2500,totalMs:60000,
+              validate:(j)=>Boolean(j?.decision&&j?.focal)});
             verdict = parseVerdict(JSON.stringify(stage.json), scopeHint);
             verdict.model = MODEL_LABEL[stage.model];
           }
           verdict.prompt_version = promptVersion;
           verdict.rule_packs = rulePacks.map((p) => p.id);
-        } catch (err) { lastErr = err; console.warn('[OpenUIAgent] dissection failed:', String(err?.status||err).slice(0,160)); }
+        } catch (err) { lastErr = err; console.warn('[OpenUIAgent] dissection failed:', String(err?.status||err).slice(0,160));
+          // Critique first fallback: dissection is enrichment, never a
+          // gate. One bounded single-call verdict so the user still
+          // gets a critique instead of a 180s timeout card.
+          if ((imagePart || codeText) && !verdict) {
+            try {
+              status('judging','Dissection unavailable, judging directly','Critique first, no fake dissection');
+              const fb = await callStage({apiKey,status,label:'Judging the UI',
+                parts:input, system:systemInstruction, maxTokens:2500,
+                caps:[16000,12000,8000,10000], totalMs:40000,
+                validate:(j)=>Boolean(j?.decision&&j?.focal)});
+              verdict = parseVerdict(JSON.stringify(fb.json), scopeHint);
+              verdict.model = MODEL_LABEL[fb.model];
+              verdict.prompt_version = promptVersion;
+              verdict.rule_packs = rulePacks.map((p) => p.id);
+              lastErr = null;
+            } catch (fbErr) { lastErr = fbErr; }
+          }
+        }
         if (verdict && verdict.decision === 'FAIL') {
           // Critique first: the verdict is usable now, repair is a
           // separate bounded stage that updates the same card.

@@ -103,3 +103,51 @@ assert.equal(dis.gaze.predicted,true);
 assert.equal(dis.brief.confidence.user,'low'); assert.equal(dis.brief.questions[0],'Who owns this?');
 assert.equal(dis.critical_issues[0],'no primary action');
 console.log('api mock tests passed');
+
+// Dissection timeout fix: tolerant coerce, local JSON repair, one
+// attempt per model, stage budget reserves Flash-Lite slice.
+const { coerceInventoryStage, parseModelJson, callStage } =
+  await import('../functions/api/chat.js');
+// Top-level regions, title/label/items-as-objects: accepted partial.
+const coerced = coerceInventoryStage({ industry:'sales', sections:{
+  Header:{description:'title and filter', elements:[{label:'Sales Dashboard'}]},
+  KPIs:{items:['-94.34% quarterly']}}});
+assert.equal(coerced.inventory.regions.length, 2);
+assert.equal(coerced.inventory.regions[0].name, 'Header');
+assert.equal(coerced.inventory.regions[0].items[0], 'Sales Dashboard');
+// No regions/app/layout at all: genuinely invalid.
+assert.equal(coerceInventoryStage({hello:'world'}), null);
+assert.equal(coerceInventoryStage(null), null);
+// Truncated JSON repaired locally, trailing commas dropped.
+assert.equal(parseModelJson('{"a":[1,2,],"b":"cut off').b, 'cut off');
+assert.deepEqual(parseModelJson('prose {"a":1} trailing'), {a:1});
+// Invalid shape on model 1 -> next model immediately, no same-model
+// retry burn: exactly 2 calls, second (partial shape) accepted.
+let fetchCalls = 0;
+const realFetch = globalThis.fetch;
+globalThis.fetch = async () => {
+  fetchCalls++;
+  const text = fetchCalls === 1 ? '{"hello":"world"}'
+    : '{"regions":[{"title":"KPI row","items":[{"label":"-94.34%"}]}]}';
+  return new Response(JSON.stringify({candidates:[{content:{parts:[{text}]}}]}),
+    {status:200, headers:{'content-type':'application/json'}});
+};
+try {
+  const stage = await callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+    status:()=>{}, label:'Reading sections', maxTokens:1600,
+    caps:[20000,14000,9000,12000], totalMs:50000, coerce:coerceInventoryStage});
+  assert.equal(fetchCalls, 2);
+  assert.equal(stage.json.inventory.regions[0].name, 'KPI row');
+  // All models invalid shape: 4 calls max, never 8, fast fail.
+  fetchCalls = 0;
+  globalThis.fetch = async () => { fetchCalls++;
+    return new Response(JSON.stringify({candidates:[{content:{parts:[{text:'{"nope":1}'}]}}]}),
+      {status:200, headers:{'content-type':'application/json'}}); };
+  const t0 = Date.now();
+  await assert.rejects(callStage({apiKey:'test', parts:[{text:'x'}], system:'s',
+    status:()=>{}, label:'Reading sections', totalMs:50000,
+    coerce:coerceInventoryStage}));
+  assert.equal(fetchCalls, 4);
+  assert.ok(Date.now() - t0 < 5000, 'shape failures must not burn budget');
+} finally { globalThis.fetch = realFetch; }
+console.log('dissection timeout tests passed');
